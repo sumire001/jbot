@@ -157,8 +157,8 @@ bot:
     render-proot-bin: /data/data/com.termux/files/usr/bin/proot-distro
     render-container: debian     # chromium 装在哪个 proot-distro 容器
     render-temp-dir: ./data/status-render  # 渲染临时目录，需在 Termux home 下以便容器读写
-    napcat-webui-url: ""        # 可选：NapCat WebUI 地址(含端口)，如 http://127.0.0.1:6099；留空则不拉取 QQ 版本
-    napcat-webui-token: ""      # NapCat WebUI token（WebUI 面板 URL 里的 ?token= 参数）
+    napcat-webui-url: "127.0.0,1"        # 可选：NapCat WebUI 地址(含端口)，如 http://127.0.0.1:6099；留空则不拉取 QQ 版本
+    napcat-webui-token: "4cde7ccc1220"      # NapCat WebUI token（WebUI 面板 URL 里的 ?token= 参数）
     qq-version: "unknown"       # 兜底：拉取失败/未配置时显示的 QQ 版本，可手动填真实版本号
   # 出站代理配置（让工具调用经代理出口获取外网信息；DeepSeek 对话默认直连）
   proxy:

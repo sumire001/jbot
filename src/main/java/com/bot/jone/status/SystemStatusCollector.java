@@ -46,8 +46,7 @@ public class SystemStatusCollector {
         m.put("CPU_MODEL", cpuModel());
         m.put("CPU_FREQ", cpuFreq());
         m.put("CPU_CORES", cpuCores());
-        m.put("CPU_USAGE", cpuUsage());          // 系统整体（环境受限时 N/A）
-        m.put("JVM_CPU", botCpu());              // bot 进程（J-One/JVM）占用，OS 接口
+        m.put("JVM_CPU", botCpu());              // bot 主线程（J-One/JVM）占用，OS 接口
 
         long[] mem = meminfoKb();   // [0]=total, [1]=available
         if (mem[0] > 0) {
@@ -137,6 +136,7 @@ public class SystemStatusCollector {
 
     /**
      * 系统整体 CPU 使用率：Termux proot 下 /proc/stat 被禁，故多级降级。
+     * 注：状态面板当前不再展示该字段（已移除「使用率」行），保留方法以便复用。
      * 1) /proc/stat 双采样；2) JVM getSystemCpuLoad；3) 系统负载均值；4) N/A。
      */
     private String cpuUsage() {

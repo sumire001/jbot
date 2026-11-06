@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.Proxy;
 import java.net.URL;
 
 @Component
@@ -18,18 +19,29 @@ public class ImageDownloader {
     private ImagesConfig imagesConfig;
     
     /**
-     * 从 URL 下载图片
+     * 从 URL 下载图片（使用 JVM 默认代理策略）
      * @param imageUrl 图片 URL
      * @return 图片字节数组，失败返回 null
      */
     public byte[] downloadImage(String imageUrl) {
+        return downloadImage(imageUrl, Proxy.NO_PROXY);
+    }
+
+    /**
+     * 从 URL 下载图片（可指定代理，例如 Proxy.NO_PROXY 强制直连外网资源，
+     * 避免经由本地未就绪的代理导致下载失败）。
+     * @param imageUrl 图片 URL
+     * @param proxy    连接使用的代理
+     * @return 图片字节数组，失败返回 null
+     */
+    public byte[] downloadImage(String imageUrl, Proxy proxy) {
         HttpURLConnection connection = null;
         InputStream inputStream = null;
         ByteArrayOutputStream outputStream = null;
         
         try {
             URL url = new URL(imageUrl);
-            connection = (HttpURLConnection) url.openConnection();
+            connection = (HttpURLConnection) url.openConnection(proxy);
             
             // 设置请求头（模拟浏览器）
             connection.setRequestMethod("GET");

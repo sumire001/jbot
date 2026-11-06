@@ -553,11 +553,19 @@ public class CommandHandler {
                 data.put("BOT_ID", botId != null ? String.valueOf(botId) : "unknown");
                 data.put("BOT_NAME", botName != null && !botName.isBlank() ? botName : "unknown");
                 if (botId != null) {
-                    // QQ 官方头像接口（40~100KB），失败由渲染器回退 SVG 占位图
-                    byte[] avatar = imageDownloader.downloadImage(
-                            "https://q1.qlogo.cn/g?b=qq&nk=" + botId + "&s=640");
+                    // QQ 官方头像接口：直连（NO_PROXY）避免被本地未就绪的代理卡住；
+                    // 依次尝试多个 qlogo 镜像，任一成功即采用；全部失败由渲染器回退 SVG 占位图。
+                    byte[] avatar = null;
+                    for (String host : new String[]{"q1", "q2", "q4"}) {
+                        avatar = imageDownloader.downloadImage(
+                                "https://" + host + ".qlogo.cn/g?b=qq&nk=" + botId + "&s=100",
+                                java.net.Proxy.NO_PROXY);
+                        if (avatar != null && avatar.length > 0) break;
+                    }
                     if (avatar != null && avatar.length > 0) {
                         data.put("AVATAR_B64", Base64.getEncoder().encodeToString(avatar));
+                    } else {
+                        log.warn("[Status] 头像下载失败，botId={}，使用占位图", botId);
                     }
                 }
 

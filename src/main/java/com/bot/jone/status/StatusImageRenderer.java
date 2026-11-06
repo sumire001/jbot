@@ -110,6 +110,15 @@ public class StatusImageRenderer {
             Path pngFile = dir.resolve("status_" + tag + ".png");
             Path profDir = dir.resolve("prof_" + tag);
             try {
+                // 头像只在 render() 里处理一次：fillTemplate 会被调用两次
+                // （量尺寸一次 + 真正截图一次），若用 data.remove 取出会在第一次被删掉，
+                // 导致截图那次只剩下兜底 SVG 占位图、真实头像永不出现。
+                String avatarB64 = data.remove("AVATAR_B64");
+                data.put("AVATAR_TAG", (avatarB64 != null && !avatarB64.isBlank())
+                        ? "<img class=\"profile-avatar-img\" alt=\"avatar\" "
+                          + "src=\"data:image/png;base64," + avatarB64 + "\">"
+                        : FALLBACK_AVATAR_SVG);
+
                 // 1) 量卡片自然尺寸
                 Files.writeString(htmlMeasure, fillTemplate(data, false), StandardCharsets.UTF_8);
                 int[] size = measureSize(htmlMeasure, profDir);
@@ -148,17 +157,12 @@ public class StatusImageRenderer {
         }
     }
 
-    /** 模板填充：逐个替换 {{KEY}} 占位符；data 缺失的占位符保留原文 */
+    /** 模板填充：逐个替换 {{KEY}} 占位符；data 缺失的占位符保留原文。
+     *  头像由 render() 预处理成 AVATAR_TAG 注入 data，这里只做普通占位符替换。 */
     private String fillTemplate(Map<String, String> data, boolean renderPass) {
         String html = template();
         // 背景图：直接以 base64 data URI 内嵌，彻底消除 file:// 相对路径依赖
         html = html.replace("{{BG_IMAGE}}", "data:image/png;base64," + bgBase64());
-        // 头像：data 里带 AVATAR_B64（PNG base64，CommandHandler 下载）则以 data URI 内嵌，
-        // 否则回退为模板原版 SVG 占位图。
-        String avatarB64 = data.remove("AVATAR_B64");
-        data.put("AVATAR_TAG", (avatarB64 != null && !avatarB64.isBlank())
-                ? "<img class=\"profile-avatar-img\" alt=\"avatar\" src=\"data:image/png;base64," + avatarB64 + "\">"
-                : FALLBACK_AVATAR_SVG);
         for (Map.Entry<String, String> e : data.entrySet()) {
             if (e.getValue() != null) {
                 html = html.replace("{{" + e.getKey() + "}}", e.getValue());
