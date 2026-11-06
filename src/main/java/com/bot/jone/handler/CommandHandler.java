@@ -23,8 +23,15 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.stereotype.Component;
 
 import javax.websocket.Session;
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.Proxy;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Map;
 import java.util.Random;
@@ -58,6 +65,9 @@ public class CommandHandler {
 
     @Autowired
     private ImageCompressor imageCompressor;
+
+    @Autowired
+    private com.bot.jone.status.StatusConfig statusConfig;
 
     @Autowired
     private AiService aiService;
@@ -528,10 +538,10 @@ public class CommandHandler {
                 }
                 data.put("NAPCAT_VERSION", versionField(v, "app_version"));
                 // QQ(客户端/NTQQ) 版本：标准 get_version_info 仅含 app_name/app_version/protocol_version，
-                // 部分 NapCat 构建会额外返回 qq_version 等字段；这里尽量广覆盖，拿不到则 unknown（见日志）。
-                data.put("QQ_VERSION", versionField(v,
-                        "qq_version", "qqVersion", "nt_version", "qq_version_str",
-                        "client_version", "qq_ver", "ntqq_version", "version"));
+                // 不含 QQ 客户端版本。真正的 QQ 版本来自 NapCat WebUI 后端 GET /api/QQVersion（同一份数据源，
+                // 你 WebUI 截图里也显示「QQ 版本 unknown」，即 proot 下读不到本地 QQ 安装）。
+                // 解析顺序：① 配置了 NapCat WebUI 地址则优先拉取；② 否则试 OneBot 扩展字段；③ 再降级到手动配置；④ unknown。
+                data.put("QQ_VERSION", resolveQqVersion(v));
 
                 // 左上角机器人身份：get_login_info（user_id/nickname）+ QQ 头像接口
                 JSONObject login = apiClient.getLoginInfo(session);
@@ -578,6 +588,84 @@ public class CommandHandler {
             if (val != null && !val.isBlank()) return val;
         }
         return "unknown";
+    }
+
+    /**
+     * 解析 QQ(客户端/NTQQ) 版本。优先级：
+     * ① 配置了 NapCat WebUI 地址 -> 拉取 GET /api/QQVersion（与 WebUI 同源，最准）；
+     * ② 否则试 OneBot get_version_info 的扩展字段（个别 NapCat 构建会带）；
+     * ③ 再降级到手动配置 bot.status.qq-version；④ 最终 unknown。
+     */
+    private String resolveQqVersion(JSONObject versionInfo) {
+        String webui = statusConfig.getNapcatWebuiUrl();
+        if (webui != null && !webui.isBlank()) {
+            try {
+                String ver = fetchNapCatQqVersion(webui, statusConfig.getNapcatWebuiToken());
+                if (ver != null && !ver.isBlank() && !"unknown".equalsIgnoreCase(ver)) {
+                    return ver;
+                }
+                log.info("[Status] NapCat WebUI QQ 版本返回: {}", ver);
+            } catch (Exception e) {
+                log.warn("[Status] 拉取 NapCat WebUI QQ 版本失败: {}", e.getMessage());
+            }
+        }
+        // ② OneBot 扩展字段（个别构建带 qq_version 等）
+        String viaOb = versionField(versionInfo,
+                "qq_version", "qqVersion", "nt_version", "qq_version_str",
+                "client_version", "qq_ver", "ntqq_version", "version");
+        if (!"unknown".equals(viaOb)) return viaOb;
+        // ③ 手动兜底配置
+        String manual = statusConfig.getQqVersion();
+        return (manual != null && !manual.isBlank()) ? manual : "unknown";
+    }
+
+    /**
+     * 调用 NapCat WebUI 后端 GET /api/QQVersion 取 QQ 客户端版本。
+     * 走 localhost(Proxy.NO_PROXY) 不经出站代理；3s 超时；失败/非 200 返回 null。
+     */
+    private static String fetchNapCatQqVersion(String baseUrl, String token) throws Exception {
+        String u = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
+        StringBuilder url = new StringBuilder(u).append("/api/QQVersion");
+        if (token != null && !token.isBlank()) {
+            url.append("?token=").append(URLEncoder.encode(token, StandardCharsets.UTF_8));
+        }
+        HttpURLConnection conn = (HttpURLConnection) new URL(url.toString()).openConnection(Proxy.NO_PROXY);
+        conn.setRequestMethod("GET");
+        conn.setConnectTimeout(3000);
+        conn.setReadTimeout(3000);
+        try {
+            if (conn.getResponseCode() != 200) return null;
+            StringBuilder body = new StringBuilder();
+            try (BufferedReader br = new BufferedReader(
+                    new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) body.append(line);
+            }
+            if (body.length() == 0) return null;
+            JSONObject json = JSONObject.parseObject(body.toString());
+            if (json == null) return null;
+            // 返回形状不定：data.version / version / 任意像版本的字符串
+            JSONObject data = json.getJSONObject("data");
+            String v = pickVersion(data != null ? data : json);
+            if (v == null && data == null) v = pickVersion(json);
+            return v;
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    /** 从对象里挑一个像「版本号」的非空字符串（优先 version 字段，否则首个含数字的字符串） */
+    private static String pickVersion(JSONObject o) {
+        if (o == null) return null;
+        String v = o.getString("version");
+        if (v != null && !v.isBlank() && !"unknown".equalsIgnoreCase(v)) return v;
+        for (Map.Entry<String, Object> e : o.entrySet()) {
+            if (e.getValue() instanceof String s && !s.isBlank()
+                    && !"unknown".equalsIgnoreCase(s) && s.matches(".*\\d.*")) {
+                return s;
+            }
+        }
+        return null;
     }
 
     private static boolean isGalleryImage(String name) {

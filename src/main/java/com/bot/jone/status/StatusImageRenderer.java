@@ -3,7 +3,6 @@ package com.bot.jone.status;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import java.awt.image.BufferedImage;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -19,17 +18,18 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import javax.imageio.ImageIO;
-
 /**
  * 状态面板渲染：模板 + 实时数据 -> HTML -> 本地无头 Chromium 截图 -> PNG 字节。
  *
- * 截图链路与 SekaiImageRenderer 完全同款（proot-distro 包装 Debian chromium，
- * 普通 Linux 自动退化为裸 chromium）。区别在于状态面板是固定尺寸布局，
- * 无需两段式量高，一次 --screenshot 即可。
- *
- * data 的 key 与 resources/status/status-template.html 里的 {{占位符}} 一一对应，
- * 由 CommandHandler 组装（SystemStatusCollector 本机指标 + OneBot get_version_info 版本号）。
+ * 截图策略（V2，只截毛玻璃卡片本身）：
+ *   1) 先以「大窗口 + 原始布局」渲染一次并 --dump-dom，读出 .dashboard 卡片的自然宽高
+ *      （窗口只影响居中位置，不影响卡片自身尺寸，故量得的是真实内容尺寸）。
+ *   2) 再以「窗口尺寸 = 卡片宽高 + 2*PAD」渲染一次，同时注入覆盖样式把卡片钉到左上角、
+ *      去掉 body 的 flex 居中。这样一次 --screenshot 得到的就是「卡片 + PAD 留白」，
+ *      无需 ImageIO 按坐标裁剪（老方案在 proot headless 下因 DSF/坐标错位导致
+ *      截到上面、底部被切）。
+ *   data 的 key 与 resources/status/status-template.html 里的 {{占位符}} 一一对应，
+ *   由 CommandHandler 组装（SystemStatusCollector 本机指标 + OneBot get_version_info 版本号）。
  */
 @Slf4j
 @Service
@@ -39,18 +39,32 @@ public class StatusImageRenderer {
     private static final String BG_RESOURCE = "/status/status-bg.png";
     private static final long PROC_TIMEOUT_SEC = 90;   // 单次 chromium 进程超时
 
-    /** 注入到 HTML 的测量脚本：load 后把 .dashboard 卡片的视口坐标写到 <html data-rect="x,y,w,h"> */
+    /** 量尺寸用的临时大窗口（远大于卡片，避免换行影响宽度测量） */
+    private static final int MEASURE_WIDTH = 1600;
+    private static final int MEASURE_HEIGHT = 2400;
+
+    /** 注入到 HTML 的测量脚本：load 后把 .dashboard 卡片的视口尺寸写到 <html data-rect="w,h"> */
     private static final String MEASURE_SCRIPT =
             "<script>window.addEventListener('load',function(){var el=document.querySelector('.dashboard');"
                     + "if(el){var r=el.getBoundingClientRect();"
-                    + "document.documentElement.setAttribute('data-rect',Math.round(r.x)+','+Math.round(r.y)"
-                    + "+','+Math.round(r.width)+','+Math.round(r.height));}});</script>";
+                    + "document.documentElement.setAttribute('data-rect',Math.round(r.width)"
+                    + "+','+Math.round(r.height));}});</script>";
 
-    /** 从 --dump-dom 输出中解析 data-rect */
-    private static final Pattern DATA_RECT = Pattern.compile("data-rect=\"(\\d+),(\\d+),(\\d+),(\\d+)\"");
+    /** 从 --dump-dom 输出中解析 data-rect（仅宽高） */
+    private static final Pattern DATA_RECT = Pattern.compile("data-rect=\"(\\d+),(\\d+)\"");
 
-    /** 裁剪时给卡片四周留的边距(px)，用于保留投影光晕 */
+    /** 卡片四周留的边距(px)，用于在窗口里给卡片留一点呼吸空间、保留圆角 */
     private static final int CROP_PAD = 12;
+
+    /** 渲染通关卡时注入的覆盖样式：去掉 body 居中、把卡片钉到左上角 */
+    private static final String RENDER_OVERRIDE_STYLE =
+            "<style id=\"jone-render-override\">"
+                    + "html,body{margin:0!important;padding:0!important;width:auto!important;"
+                    + "height:auto!important;min-height:0!important;display:block!important;"
+                    + "background:#ffffff!important;}"
+                    + "body{min-height:0!important;}"
+                    + ".dashboard{margin:" + CROP_PAD + "px!important;}"
+                    + "</style>";
 
     /** 头像下载失败时的占位：模板原版的 SVG 图标（浅色描边） */
     private static final String FALLBACK_AVATAR_SVG =
@@ -63,7 +77,7 @@ public class StatusImageRenderer {
 
     private final StatusConfig config;
 
-    /** 串行化渲染，避免并发 chromium 相互干扰（与 SekaiImageRenderer 各自独立加锁） */
+    /** 串行化渲染，避免并发 chromium 相互干扰 */
     private final Object lock = new Object();
 
     /** 模板缓存：只读一次 classpath */
@@ -91,32 +105,43 @@ public class StatusImageRenderer {
                 throw new IllegalStateException("渲染临时目录创建失败: " + config.getRenderTempDir(), e);
             }
             String tag = System.currentTimeMillis() + "-" + Thread.currentThread().getId();
-            Path htmlFile = dir.resolve("status_" + tag + ".html");
+            Path htmlMeasure = dir.resolve("status_" + tag + "_m.html");
+            Path htmlRender = dir.resolve("status_" + tag + "_r.html");
             Path pngFile = dir.resolve("status_" + tag + ".png");
             Path profDir = dir.resolve("prof_" + tag);
             try {
-                Files.writeString(htmlFile, fillTemplate(data), StandardCharsets.UTF_8);
+                // 1) 量卡片自然尺寸
+                Files.writeString(htmlMeasure, fillTemplate(data, false), StandardCharsets.UTF_8);
+                int[] size = measureSize(htmlMeasure, profDir);
+                int w, h;
+                if (size != null) {
+                    w = size[0];
+                    h = size[1];
+                } else {
+                    // 兜底：量不到就用配置窗口估算，仍能出图（可能略裁，但不会错位/居中bug）
+                    log.warn("[Status] 未能量出卡片尺寸，按配置窗口降级渲染");
+                    w = 920;
+                    h = config.getRenderHeight();
+                }
 
-                // 先量出卡片在视口中的实际位置/尺寸（保证只截卡片、裁掉四周留白）
-                int[] rect = measureRect(htmlFile, profDir);
-                boolean ok = screenshot(htmlFile, pngFile, profDir);
+                // 2) 按真实尺寸设窗口 + 钉左上角，一次截图即只含卡片
+                Files.writeString(htmlRender, fillTemplate(data, true), StandardCharsets.UTF_8);
+                int winW = w + CROP_PAD * 2;
+                int winH = h + CROP_PAD * 2;
+                boolean ok = screenshot(htmlRender, pngFile, profDir, winW, winH);
                 if (!ok || !Files.exists(pngFile) || Files.size(pngFile) == 0) {
                     throw new IllegalStateException("本地 Chromium 截图失败（proot/chromium 未就绪？）");
                 }
-                // 按测得的卡片区域裁剪，仅保留毛玻璃卡片本身
-                if (rect != null) {
-                    cropToRect(pngFile, rect);
-                }
                 byte[] bytes = Files.readAllBytes(pngFile);
-                log.info("[Status] 状态面板渲染成功 {}x{}, 裁剪后 {} bytes",
-                        config.getRenderWidth(), config.getRenderHeight(), bytes.length);
+                log.info("[Status] 状态面板渲染成功 卡片{}x{} 输出 {} bytes", w, h, bytes.length);
                 return bytes;
             } catch (IllegalStateException e) {
                 throw e;
             } catch (Exception e) {
                 throw new IllegalStateException("状态面板渲染异常: " + e.getMessage(), e);
             } finally {
-                deleteQuietly(htmlFile);
+                deleteQuietly(htmlMeasure);
+                deleteQuietly(htmlRender);
                 deleteQuietly(pngFile);
                 deleteTree(profDir);
             }
@@ -124,13 +149,12 @@ public class StatusImageRenderer {
     }
 
     /** 模板填充：逐个替换 {{KEY}} 占位符；data 缺失的占位符保留原文 */
-    private String fillTemplate(Map<String, String> data) {
+    private String fillTemplate(Map<String, String> data, boolean renderPass) {
         String html = template();
         // 背景图：直接以 base64 data URI 内嵌，彻底消除 file:// 相对路径依赖
-        // （proot 容器内 chromium 有时解析不到相对路径背景图，导致背景丢失）。
         html = html.replace("{{BG_IMAGE}}", "data:image/png;base64," + bgBase64());
         // 头像：data 里带 AVATAR_B64（PNG base64，CommandHandler 下载）则以 data URI 内嵌，
-        // 否则回退为模板原版 SVG 占位图。截图走本地 file://，内嵌 base64 不依赖网络。
+        // 否则回退为模板原版 SVG 占位图。
         String avatarB64 = data.remove("AVATAR_B64");
         data.put("AVATAR_TAG", (avatarB64 != null && !avatarB64.isBlank())
                 ? "<img class=\"profile-avatar-img\" alt=\"avatar\" src=\"data:image/png;base64," + avatarB64 + "\">"
@@ -140,18 +164,28 @@ public class StatusImageRenderer {
                 html = html.replace("{{" + e.getKey() + "}}", e.getValue());
             }
         }
-        // 注入测量脚本（用于截图后只裁剪卡片本身）
-        int idx = html.toLowerCase().lastIndexOf("</body>");
-        if (idx >= 0) {
-            html = html.substring(0, idx) + MEASURE_SCRIPT + html.substring(idx);
+        if (renderPass) {
+            // 渲染通关卡：注入覆盖样式，把卡片钉到左上角、去掉 body 居中
+            int idx = html.toLowerCase().lastIndexOf("</head>");
+            if (idx >= 0) {
+                html = html.substring(0, idx) + RENDER_OVERRIDE_STYLE + html.substring(idx);
+            } else {
+                html = RENDER_OVERRIDE_STYLE + html;
+            }
         } else {
-            html = html + MEASURE_SCRIPT;
+            // 量尺寸阶段：注入测量脚本（写入 .dashboard 宽高）
+            int idx = html.toLowerCase().lastIndexOf("</body>");
+            if (idx >= 0) {
+                html = html.substring(0, idx) + MEASURE_SCRIPT + html.substring(idx);
+            } else {
+                html = html + MEASURE_SCRIPT;
+            }
         }
         return html;
     }
 
-    /** 第一段：量出 .dashboard 卡片在视口中的坐标/尺寸（与截图用同一窗口尺寸，保证坐标一致） */
-    private int[] measureRect(Path htmlFile, Path profDir) throws Exception {
+    /** 第一段：量出 .dashboard 卡片在自然布局下的宽高（大窗口，避免换行） */
+    private int[] measureSize(Path htmlFile, Path profDir) throws Exception {
         List<String> cmd = commandPrefix();
         cmd.add("--headless");
         cmd.add("--no-sandbox");
@@ -159,15 +193,15 @@ public class StatusImageRenderer {
         cmd.add("--disable-dev-shm-usage");
         cmd.add("--user-data-dir=" + profDir.toAbsolutePath());
         cmd.add("--hide-scrollbars");
+        cmd.add("--force-device-scale-factor=1");
         cmd.add("--dump-dom");
-        cmd.add("--window-size=" + config.getRenderWidth() + "," + config.getRenderHeight());
+        cmd.add("--window-size=" + MEASURE_WIDTH + "," + MEASURE_HEIGHT);
         cmd.add("file://" + htmlFile.toAbsolutePath());
         String out = runCapture(cmd);
         Matcher m = DATA_RECT.matcher(out);
         if (m.find()) {
             try {
-                return new int[]{Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)),
-                        Integer.parseInt(m.group(3)), Integer.parseInt(m.group(4))};
+                return new int[]{Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2))};
             } catch (NumberFormatException ignore) {
                 return null;
             }
@@ -175,19 +209,25 @@ public class StatusImageRenderer {
         return null;
     }
 
-    /** 把截得的整窗 PNG 裁剪到卡片区域（含 CROP_PAD 边距保留投影），越界则夹紧 */
-    private void cropToRect(Path pngFile, int[] r) throws IOException {
-        BufferedImage img = ImageIO.read(pngFile.toFile());
-        if (img == null) return;
-        int x = Math.max(0, r[0] - CROP_PAD);
-        int y = Math.max(0, r[1] - CROP_PAD);
-        int w = r[2] + CROP_PAD * 2;
-        int h = r[3] + CROP_PAD * 2;
-        w = Math.min(w, img.getWidth() - x);
-        h = Math.min(h, img.getHeight() - y);
-        if (w <= 0 || h <= 0) return;
-        BufferedImage cropped = img.getSubimage(x, y, w, h);
-        ImageIO.write(cropped, "png", pngFile.toFile());
+    /** 一次性截图：窗口尺寸 = 卡片真实尺寸 + 2*PAD，配合 RENDER_OVERRIDE_STYLE 只截卡片 */
+    private boolean screenshot(Path htmlFile, Path pngFile, Path profDir, int winW, int winH) throws Exception {
+        List<String> cmd = commandPrefix();
+        cmd.add("--headless");
+        cmd.add("--no-sandbox");
+        cmd.add("--disable-gpu");
+        cmd.add("--disable-dev-shm-usage");
+        cmd.add("--user-data-dir=" + profDir.toAbsolutePath());
+        cmd.add("--hide-scrollbars");
+        cmd.add("--force-device-scale-factor=1");
+        cmd.add("--screenshot=" + pngFile.toAbsolutePath());
+        cmd.add("--window-size=" + winW + "," + winH);
+        cmd.add("file://" + htmlFile.toAbsolutePath());
+        String out = runCapture(cmd);
+        boolean exists = Files.exists(pngFile) && Files.size(pngFile) > 0;
+        if (!exists) {
+            log.warn("[Status] chromium 截图无输出: {}", tail(out, 300));
+        }
+        return exists;
     }
 
     private String template() {
@@ -246,26 +286,6 @@ public class StatusImageRenderer {
         }
         cmd.add("chromium");
         return cmd;
-    }
-
-    /** 一次性截图：固定窗口尺寸（模板为固定布局，无需两段式量高） */
-    private boolean screenshot(Path htmlFile, Path pngFile, Path profDir) throws Exception {
-        List<String> cmd = commandPrefix();
-        cmd.add("--headless");
-        cmd.add("--no-sandbox");
-        cmd.add("--disable-gpu");
-        cmd.add("--disable-dev-shm-usage");
-        cmd.add("--user-data-dir=" + profDir.toAbsolutePath());
-        cmd.add("--hide-scrollbars");
-        cmd.add("--screenshot=" + pngFile.toAbsolutePath());
-        cmd.add("--window-size=" + config.getRenderWidth() + "," + config.getRenderHeight());
-        cmd.add("file://" + htmlFile.toAbsolutePath());
-        String out = runCapture(cmd);
-        boolean exists = Files.exists(pngFile) && Files.size(pngFile) > 0;
-        if (!exists) {
-            log.warn("[Status] chromium 截图无输出: {}", tail(out, 300));
-        }
-        return exists;
     }
 
     /** 执行命令并回收 stdout（过滤掉容器里 dbus/udev 的无害噪音） */

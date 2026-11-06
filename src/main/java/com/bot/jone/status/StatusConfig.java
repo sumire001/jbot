@@ -30,4 +30,17 @@ public class StatusConfig {
 
     /** 渲染临时目录（HTML/PNG/profile），需在 Termux home 下以便容器读写，默认 ./data/status-render */
     private String renderTempDir = "./data/status-render";
+
+    /**
+     * 可选：NapCat WebUI 后端地址（含端口），如 http://127.0.0.1:6099。
+     * 留空则不向 NapCat 拉取 QQ 版本（QQ 版本不在 OneBot 11 WS 协议里，只能从 NapCat WebUI
+     * 后端的 GET /api/QQVersion 取）。J-One 与 NapCat 同机部署时填 localhost 即可。
+     */
+    private String napcatWebuiUrl = "";
+
+    /** NapCat WebUI token（WebUI 面板 URL 里的 ?token= 参数）。拉取 QQ 版本时作为 query 参数附带。 */
+    private String napcatWebuiToken = "";
+
+    /** 兜底：拉取失败或未配置 WebUI 时显示的 QQ 版本；可手动填真实版本号，默认 unknown。 */
+    private String qqVersion = "unknown";
 }

@@ -152,11 +152,14 @@ bot:
     render-temp-dir: ./data/sekai/render  # 渲染临时目录，需在 Termux home 下以便容器读写
   # 状态面板（/状态 命令）渲染配置：同 sekai 的本地无头 Chromium 截图链路，见 StatusImageRenderer
   status:
-    render-width: 1000           # 截图窗口宽度(px)，模板面板 920 宽 + 左右留白
-    render-height: 820           # 截图窗口高度(px)，模板面板约 610 高 + 上下留白
+    render-width: 1000           # 截图窗口宽度(px)，仅作降级兜底，实际按卡片实测尺寸裁剪
+    render-height: 820           # 截图窗口高度(px)，仅作降级兜底
     render-proot-bin: /data/data/com.termux/files/usr/bin/proot-distro
     render-container: debian     # chromium 装在哪个 proot-distro 容器
     render-temp-dir: ./data/status-render  # 渲染临时目录，需在 Termux home 下以便容器读写
+    napcat-webui-url: ""        # 可选：NapCat WebUI 地址(含端口)，如 http://127.0.0.1:6099；留空则不拉取 QQ 版本
+    napcat-webui-token: ""      # NapCat WebUI token（WebUI 面板 URL 里的 ?token= 参数）
+    qq-version: "unknown"       # 兜底：拉取失败/未配置时显示的 QQ 版本，可手动填真实版本号
   # 出站代理配置（让工具调用经代理出口获取外网信息；DeepSeek 对话默认直连）
   proxy:
     enabled: true               # 是否启用；true 时网页搜索/图片/图库/二次元图/远程git 等走代理
