@@ -3,7 +3,9 @@ package com.bot.jone.status;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.awt.image.BufferedImage;
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -14,6 +16,10 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import javax.imageio.ImageIO;
 
 /**
  * 状态面板渲染：模板 + 实时数据 -> HTML -> 本地无头 Chromium 截图 -> PNG 字节。
@@ -32,6 +38,19 @@ public class StatusImageRenderer {
     private static final String TEMPLATE_RESOURCE = "/status/status-template.html";
     private static final String BG_RESOURCE = "/status/status-bg.png";
     private static final long PROC_TIMEOUT_SEC = 90;   // 单次 chromium 进程超时
+
+    /** 注入到 HTML 的测量脚本：load 后把 .dashboard 卡片的视口坐标写到 <html data-rect="x,y,w,h"> */
+    private static final String MEASURE_SCRIPT =
+            "<script>window.addEventListener('load',function(){var el=document.querySelector('.dashboard');"
+                    + "if(el){var r=el.getBoundingClientRect();"
+                    + "document.documentElement.setAttribute('data-rect',Math.round(r.x)+','+Math.round(r.y)"
+                    + "+','+Math.round(r.width)+','+Math.round(r.height));}});</script>";
+
+    /** 从 --dump-dom 输出中解析 data-rect */
+    private static final Pattern DATA_RECT = Pattern.compile("data-rect=\"(\\d+),(\\d+),(\\d+),(\\d+)\"");
+
+    /** 裁剪时给卡片四周留的边距(px)，用于保留投影光晕 */
+    private static final int CROP_PAD = 12;
 
     /** 头像下载失败时的占位：模板原版的 SVG 图标（浅色描边） */
     private static final String FALLBACK_AVATAR_SVG =
@@ -78,12 +97,18 @@ public class StatusImageRenderer {
             try {
                 Files.writeString(htmlFile, fillTemplate(data), StandardCharsets.UTF_8);
 
+                // 先量出卡片在视口中的实际位置/尺寸（保证只截卡片、裁掉四周留白）
+                int[] rect = measureRect(htmlFile, profDir);
                 boolean ok = screenshot(htmlFile, pngFile, profDir);
                 if (!ok || !Files.exists(pngFile) || Files.size(pngFile) == 0) {
                     throw new IllegalStateException("本地 Chromium 截图失败（proot/chromium 未就绪？）");
                 }
+                // 按测得的卡片区域裁剪，仅保留毛玻璃卡片本身
+                if (rect != null) {
+                    cropToRect(pngFile, rect);
+                }
                 byte[] bytes = Files.readAllBytes(pngFile);
-                log.info("[Status] 状态面板渲染成功 {}x{}, {} bytes",
+                log.info("[Status] 状态面板渲染成功 {}x{}, 裁剪后 {} bytes",
                         config.getRenderWidth(), config.getRenderHeight(), bytes.length);
                 return bytes;
             } catch (IllegalStateException e) {
@@ -115,7 +140,54 @@ public class StatusImageRenderer {
                 html = html.replace("{{" + e.getKey() + "}}", e.getValue());
             }
         }
+        // 注入测量脚本（用于截图后只裁剪卡片本身）
+        int idx = html.toLowerCase().lastIndexOf("</body>");
+        if (idx >= 0) {
+            html = html.substring(0, idx) + MEASURE_SCRIPT + html.substring(idx);
+        } else {
+            html = html + MEASURE_SCRIPT;
+        }
         return html;
+    }
+
+    /** 第一段：量出 .dashboard 卡片在视口中的坐标/尺寸（与截图用同一窗口尺寸，保证坐标一致） */
+    private int[] measureRect(Path htmlFile, Path profDir) throws Exception {
+        List<String> cmd = commandPrefix();
+        cmd.add("--headless");
+        cmd.add("--no-sandbox");
+        cmd.add("--disable-gpu");
+        cmd.add("--disable-dev-shm-usage");
+        cmd.add("--user-data-dir=" + profDir.toAbsolutePath());
+        cmd.add("--hide-scrollbars");
+        cmd.add("--dump-dom");
+        cmd.add("--window-size=" + config.getRenderWidth() + "," + config.getRenderHeight());
+        cmd.add("file://" + htmlFile.toAbsolutePath());
+        String out = runCapture(cmd);
+        Matcher m = DATA_RECT.matcher(out);
+        if (m.find()) {
+            try {
+                return new int[]{Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)),
+                        Integer.parseInt(m.group(3)), Integer.parseInt(m.group(4))};
+            } catch (NumberFormatException ignore) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /** 把截得的整窗 PNG 裁剪到卡片区域（含 CROP_PAD 边距保留投影），越界则夹紧 */
+    private void cropToRect(Path pngFile, int[] r) throws IOException {
+        BufferedImage img = ImageIO.read(pngFile.toFile());
+        if (img == null) return;
+        int x = Math.max(0, r[0] - CROP_PAD);
+        int y = Math.max(0, r[1] - CROP_PAD);
+        int w = r[2] + CROP_PAD * 2;
+        int h = r[3] + CROP_PAD * 2;
+        w = Math.min(w, img.getWidth() - x);
+        h = Math.min(h, img.getHeight() - y);
+        if (w <= 0 || h <= 0) return;
+        BufferedImage cropped = img.getSubimage(x, y, w, h);
+        ImageIO.write(cropped, "png", pngFile.toFile());
     }
 
     private String template() {

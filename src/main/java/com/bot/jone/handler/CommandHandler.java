@@ -521,8 +521,17 @@ public class CommandHandler {
             try {
                 Map<String, String> data = statusCollector.collect();
                 JSONObject v = apiClient.getVersionInfo(session);
+                if (v != null) {
+                    JSONObject vd = v.getJSONObject("data");
+                    if (vd == null) vd = v;
+                    log.info("[Status] get_version_info 实际返回字段: {}", vd.keySet());
+                }
                 data.put("NAPCAT_VERSION", versionField(v, "app_version"));
-                data.put("QQ_VERSION", versionField(v, "qq_version", "qqVersion", "nt_version"));
+                // QQ(客户端/NTQQ) 版本：标准 get_version_info 仅含 app_name/app_version/protocol_version，
+                // 部分 NapCat 构建会额外返回 qq_version 等字段；这里尽量广覆盖，拿不到则 unknown（见日志）。
+                data.put("QQ_VERSION", versionField(v,
+                        "qq_version", "qqVersion", "nt_version", "qq_version_str",
+                        "client_version", "qq_ver", "ntqq_version", "version"));
 
                 // 左上角机器人身份：get_login_info（user_id/nickname）+ QQ 头像接口
                 JSONObject login = apiClient.getLoginInfo(session);

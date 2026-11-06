@@ -152,8 +152,8 @@ bot:
     render-temp-dir: ./data/sekai/render  # 渲染临时目录，需在 Termux home 下以便容器读写
   # 状态面板（/状态 命令）渲染配置：同 sekai 的本地无头 Chromium 截图链路，见 StatusImageRenderer
   status:
-    render-width: 960            # 截图窗口宽度(px)，模板面板 920 宽 + 左右留白
-    render-height: 620           # 截图窗口高度(px)，模板面板最小 580 高 + 上下留白
+    render-width: 1000           # 截图窗口宽度(px)，模板面板 920 宽 + 左右留白
+    render-height: 820           # 截图窗口高度(px)，模板面板约 610 高 + 上下留白
     render-proot-bin: /data/data/com.termux/files/usr/bin/proot-distro
     render-container: debian     # chromium 装在哪个 proot-distro 容器
     render-temp-dir: ./data/status-render  # 渲染临时目录，需在 Termux home 下以便容器读写

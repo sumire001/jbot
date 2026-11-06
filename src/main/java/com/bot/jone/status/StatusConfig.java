@@ -13,11 +13,11 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties("bot.status")
 public class StatusConfig {
 
-    /** 截图窗口宽度(px)，模板面板 920 宽 + 左右各 20px 留白 */
-    private int renderWidth = 960;
+    /** 截图窗口宽度(px)，模板面板 920 宽 + 左右留白（供裁剪保留阴影） */
+    private int renderWidth = 1000;
 
-    /** 截图窗口高度(px)，模板面板最小 580 高 + 上下留白 */
-    private int renderHeight = 620;
+    /** 截图窗口高度(px)，模板面板约 610 高 + 上下留白（供裁剪保留阴影） */
+    private int renderHeight = 820;
 
     /**
      * proot-distro 二进制路径。部署在 Android/Termux 时经它调 Debian 容器内的 chromium；
