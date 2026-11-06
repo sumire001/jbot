@@ -32,15 +32,21 @@ public class StatusConfig {
     private String renderTempDir = "./data/status-render";
 
     /**
-     * 可选：NapCat WebUI 后端地址（含端口），如 http://127.0.0.1:6099。
-     * 留空则不向 NapCat 拉取 QQ 版本（QQ 版本不在 OneBot 11 WS 协议里，只能从 NapCat WebUI
-     * 后端的 GET /api/QQVersion 取）。J-One 与 NapCat 同机部署时填 localhost 即可。
+     * 可选：NapCat WebUI 后端地址（含端口）。默认同机的 127.0.0.1:6099
+     * （J-One 与 NapCat/QQ 部署在同一台 termux，localhost 即可）。
+     * QQ 版本不在 OneBot 11 WS 协议里，只能从 NapCat WebUI 后端的
+     * GET /api/base/QQVersion 取（注意是 /api/base/ 前缀）。
      */
-    private String napcatWebuiUrl = "";
+    private String napcatWebuiUrl = "http://127.0.0.1:6099";
 
-    /** NapCat WebUI token（WebUI 面板 URL 里的 ?token= 参数）。拉取 QQ 版本时作为 query 参数附带。 */
+    /**
+     * NapCat WebUI 的原始 token（WebUI 面板 URL 里的 ?token= 值 / 配置里的明文 token，
+     * 形如 4cde7ccc1220），不是浏览器请求头里那串 base64 签名凭证。
+     * 拉取 QQ 版本时会先用它 POST /api/auth/login 换取临时签名凭证（SHA256(token+".napcat")
+     * -> hash），再用该凭证 Bearer 调 /api/base/QQVersion。留空则不拉取，降级到 qq-version / unknown。
+     */
     private String napcatWebuiToken = "";
 
-    /** 兜底：拉取失败或未配置 WebUI 时显示的 QQ 版本；可手动填真实版本号，默认 unknown。 */
+    /** 兜底：拉取失败 / 未配置 WebUI / WebUI 返回 unknown 时显示的 QQ 版本；可手动填真实版本号，默认 unknown。 */
     private String qqVersion = "unknown";
 }

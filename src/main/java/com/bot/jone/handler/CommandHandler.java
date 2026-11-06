@@ -27,11 +27,12 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.Proxy;
 import java.net.URL;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.Map;
 import java.util.Random;
@@ -541,7 +542,12 @@ public class CommandHandler {
                 // 不含 QQ 客户端版本。真正的 QQ 版本来自 NapCat WebUI 后端 GET /api/QQVersion（同一份数据源，
                 // 你 WebUI 截图里也显示「QQ 版本 unknown」，即 proot 下读不到本地 QQ 安装）。
                 // 解析顺序：① 配置了 NapCat WebUI 地址则优先拉取；② 否则试 OneBot 扩展字段；③ 再降级到手动配置；④ unknown。
-                data.put("QQ_VERSION", resolveQqVersion(v));
+                String qqVersion = resolveQqVersion(v);
+                data.put("QQ_VERSION", qqVersion);
+                log.info("[Status] QQ 版本解析结果: {} (WebUI={}, token配置={})", qqVersion,
+                        statusConfig.getNapcatWebuiUrl(),
+                        (statusConfig.getNapcatWebuiToken() != null
+                                && !statusConfig.getNapcatWebuiToken().isBlank()) ? "已配置" : "空");
 
                 // 左上角机器人身份：get_login_info（user_id/nickname）+ QQ 头像接口
                 JSONObject login = apiClient.getLoginInfo(session);
@@ -600,8 +606,9 @@ public class CommandHandler {
 
     /**
      * 解析 QQ(客户端/NTQQ) 版本。优先级：
-     * ① 配置了 NapCat WebUI 地址 -> 拉取 GET /api/QQVersion（与 WebUI 同源，最准）；
-     * ② 否则试 OneBot get_version_info 的扩展字段（个别 NapCat 构建会带）；
+     * ① 配置了 NapCat WebUI 地址+token -> POST /api/auth/login 换凭证后 GET /api/base/QQVersion
+     *    （与 WebUI 面板同源，最准，实测返回如 3.2.34-53644）；
+     * ② 否则试 OneBot get_version_info 的扩展字段（标准协议无 QQ 版本，仅个别构建可能带）；
      * ③ 再降级到手动配置 bot.status.qq-version；④ 最终 unknown。
      */
     private String resolveQqVersion(JSONObject versionInfo) {
@@ -628,52 +635,89 @@ public class CommandHandler {
     }
 
     /**
-     * 调用 NapCat WebUI 后端 GET /api/QQVersion 取 QQ 客户端版本。
-     * 走 localhost(Proxy.NO_PROXY) 不经出站代理；3s 超时；失败/非 200 返回 null。
+     * 从 NapCat WebUI 后端取 QQ 客户端版本（两步，接口不在 OneBot 11 WS 协议内）。
+     *
+     * <p>① POST /api/auth/login 登录换签名凭证：
+     *    body 字段是 {@code hash}，值 = SHA256(原始WebUI token + ".napcat") 的 hex；
+     *    成功返回 {@code {"code":0,"data":{"Credential":"<base64 签名凭证>"}}}。
+     * <p>② GET /api/base/QQVersion，带 {@code Authorization: Bearer <Credential>}：
+     *    返回 {@code {"code":0,"data":"3.2.34-53644","message":"success"}}，data 即版本字符串。
+     *
+     * <p>凭证由 NapCat 用自己的 secretKey 做 HMAC 签名（1 小时有效），bot 端无法自行伪造，
+     * 因此必须走 login 换取。全程 localhost(Proxy.NO_PROXY) 直连、3s 超时；
+     * 任一步失败/非 200/code!=0/无有效 data 均返回 null 由上层降级。
      */
     private static String fetchNapCatQqVersion(String baseUrl, String token) throws Exception {
+        if (token == null || token.isBlank()) return null;
         String u = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
-        StringBuilder url = new StringBuilder(u).append("/api/QQVersion");
-        if (token != null && !token.isBlank()) {
-            url.append("?token=").append(URLEncoder.encode(token, StandardCharsets.UTF_8));
-        }
-        HttpURLConnection conn = (HttpURLConnection) new URL(url.toString()).openConnection(Proxy.NO_PROXY);
-        conn.setRequestMethod("GET");
-        conn.setConnectTimeout(3000);
-        conn.setReadTimeout(3000);
+
+        // ① 登录换凭证。注意 auth 中间件只对精确路径 /auth/login 免鉴权，URL 不能带 query。
+        String hash = sha256Hex(token.trim() + ".napcat");
+        JSONObject loginBody = new JSONObject();
+        loginBody.put("hash", hash);
+        byte[] bodyBytes = loginBody.toJSONString().getBytes(StandardCharsets.UTF_8);
+
+        HttpURLConnection login = (HttpURLConnection) new URL(u + "/api/auth/login")
+                .openConnection(Proxy.NO_PROXY);
+        login.setRequestMethod("POST");
+        login.setDoOutput(true);
+        login.setConnectTimeout(3000);
+        login.setReadTimeout(3000);
+        login.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+        String credential;
         try {
-            if (conn.getResponseCode() != 200) return null;
-            StringBuilder body = new StringBuilder();
-            try (BufferedReader br = new BufferedReader(
-                    new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = br.readLine()) != null) body.append(line);
+            try (OutputStream os = login.getOutputStream()) {
+                os.write(bodyBytes);
             }
-            if (body.length() == 0) return null;
-            JSONObject json = JSONObject.parseObject(body.toString());
-            if (json == null) return null;
-            // 返回形状不定：data.version / version / 任意像版本的字符串
-            JSONObject data = json.getJSONObject("data");
-            String v = pickVersion(data != null ? data : json);
-            if (v == null && data == null) v = pickVersion(json);
-            return v;
+            if (login.getResponseCode() != 200) return null;
+            JSONObject resp = JSONObject.parseObject(readBody(login));
+            Integer code = resp == null ? null : resp.getInteger("code");
+            if (code == null || code != 0) return null;         // token 错误 / 需要 2FA
+            JSONObject d = resp.getJSONObject("data");
+            credential = d != null ? d.getString("Credential") : null;
+            if (credential == null || credential.isBlank()) return null;
         } finally {
-            conn.disconnect();
+            login.disconnect();
+        }
+
+        // ② 用签名凭证查 QQ 版本
+        HttpURLConnection q = (HttpURLConnection) new URL(u + "/api/base/QQVersion")
+                .openConnection(Proxy.NO_PROXY);
+        q.setRequestMethod("GET");
+        q.setConnectTimeout(3000);
+        q.setReadTimeout(3000);
+        q.setRequestProperty("Authorization", "Bearer " + credential);
+        try {
+            if (q.getResponseCode() != 200) return null;
+            JSONObject resp = JSONObject.parseObject(readBody(q));
+            Integer code = resp == null ? null : resp.getInteger("code");
+            if (code == null || code != 0) return null;
+            String data = resp.getString("data");
+            return (data != null && !data.isBlank() && !"unknown".equalsIgnoreCase(data.trim()))
+                    ? data.trim() : null;
+        } finally {
+            q.disconnect();
         }
     }
 
-    /** 从对象里挑一个像「版本号」的非空字符串（优先 version 字段，否则首个含数字的字符串） */
-    private static String pickVersion(JSONObject o) {
-        if (o == null) return null;
-        String v = o.getString("version");
-        if (v != null && !v.isBlank() && !"unknown".equalsIgnoreCase(v)) return v;
-        for (Map.Entry<String, Object> e : o.entrySet()) {
-            if (e.getValue() instanceof String s && !s.isBlank()
-                    && !"unknown".equalsIgnoreCase(s) && s.matches(".*\\d.*")) {
-                return s;
-            }
+    /** 读取 HttpURLConnection 响应体（UTF-8） */
+    private static String readBody(HttpURLConnection conn) throws Exception {
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader br = new BufferedReader(
+                new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = br.readLine()) != null) sb.append(line);
         }
-        return null;
+        return sb.toString();
+    }
+
+    /** SHA-256 十六进制（小写） */
+    private static String sha256Hex(String s) throws Exception {
+        byte[] digest = MessageDigest.getInstance("SHA-256")
+                .digest(s.getBytes(StandardCharsets.UTF_8));
+        StringBuilder sb = new StringBuilder(digest.length * 2);
+        for (byte b : digest) sb.append(String.format("%02x", b & 0xff));
+        return sb.toString();
     }
 
     private static boolean isGalleryImage(String name) {
