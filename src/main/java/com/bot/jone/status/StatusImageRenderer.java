@@ -1,7 +1,6 @@
 package com.bot.jone.status;
 
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
 
 import java.io.BufferedReader;
@@ -144,9 +143,16 @@ public class StatusImageRenderer {
             synchronized (lock) {
                 b = bgBase64Cache;
                 if (b == null) {
-                    try (InputStream is = new ClassPathResource(BG_RESOURCE.substring(1)).getInputStream()) {
+                    // 必须与 template() 用同一加载器：getClass().getResourceAsStream，
+                    // 不能用 ClassPathResource（默认 AppClassLoader 看不到 fat jar 内 BOOT-INF/classes）。
+                    try (InputStream is = getClass().getResourceAsStream(BG_RESOURCE)) {
+                        if (is == null) {
+                            throw new IllegalStateException("找不到背景图资源 " + BG_RESOURCE);
+                        }
                         b = Base64.getEncoder().encodeToString(is.readAllBytes());
                         bgBase64Cache = b;
+                    } catch (IllegalStateException e) {
+                        throw e;
                     } catch (Exception e) {
                         throw new IllegalStateException("读取状态背景图失败: " + e.getMessage(), e);
                     }
