@@ -99,7 +99,7 @@ public class SekaiService {
         return json;
     }
 
-    // HTML 模板：渐变底 + 白卡 + 6 列网格；封面 background-image 内联 base64
+    // HTML 模板：渐变底 + 白卡 + 3 列网格；每格封面放大虚化作背景，--cover 内联 base64
     private static final String TEMPLATE = """
             <!DOCTYPE html>
             <html lang="zh-CN">
@@ -108,54 +108,107 @@ public class SekaiService {
             <style>
             * { box-sizing: border-box; margin: 0; padding: 0; }
             body {
-              font-family: -apple-system, "Microsoft YaHei", "Noto Sans CJK SC", "PingFang SC", sans-serif;
-              background: linear-gradient(135deg, #ffd9e8 0%, #dde7ff 48%, #ecdcff 100%);
+              /* 彩色光斑让毛玻璃 backdrop-filter 有内容可模糊（纯渐变模糊看不出效果） */
+              font-family: "Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", -apple-system, sans-serif;
+              background:
+                radial-gradient(circle at 10% 12%, rgba(255,150,190,.6), transparent 42%),
+                radial-gradient(circle at 88% 26%, rgba(140,170,255,.6), transparent 44%),
+                radial-gradient(circle at 62% 92%, rgba(205,150,255,.55), transparent 46%),
+                linear-gradient(135deg, #ffe4ef 0%, #e2ebff 48%, #f0e0ff 100%);
               padding: 22px; color: #2b2b3a;
             }
             .card {
-              background: #ffffff; border-radius: 20px; padding: 22px 24px 16px;
-              box-shadow: 0 10px 34px rgba(84, 72, 140, 0.14);
+              /* 毛玻璃：降低不透明度透出光斑 + 强模糊 + 高光描边 */
+              background: rgba(255,255,255,.45);
+              -webkit-backdrop-filter: blur(22px) saturate(1.6); backdrop-filter: blur(22px) saturate(1.6);
+              border: 1px solid rgba(255,255,255,.85); border-radius: 20px; padding: 22px 24px 16px;
+              box-shadow: 0 10px 34px rgba(84,72,140,.16), inset 0 1px 0 rgba(255,255,255,.9);
             }
             .head { display: flex; align-items: flex-start; gap: 20px; }
             .uid { font-size: 24px; font-weight: 800; letter-spacing: .3px; }
-            .sub { font-size: 13px; color: #8a8aa0; margin-top: 7px; line-height: 1.75; }
+            .sub { font-size: 13px; color: #7e7e98; margin-top: 7px; line-height: 1.75; }
             .head-right { margin-left: auto; display: flex; align-items: center; gap: 20px; }
-            .meta { font-size: 12px; color: #9a9ab0; text-align: right; line-height: 1.9; white-space: nowrap; }
+            .meta { font-size: 12px; color: #9292a8; text-align: right; line-height: 1.9; white-space: nowrap; }
             .rating-label { font-size: 13px; color: #8a8aa0; text-align: right; }
             .rating-v { font-size: 46px; font-weight: 800; line-height: 1.05; }
-            .grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; margin-top: 20px; }
+            .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 20px; }
             .item {
-              position: relative; background: #fbfbfe; border: 1px solid #edeef6;
-              border-radius: 14px; padding: 9px; display: flex; gap: 10px; align-items: center; min-width: 0;
+              position: relative; overflow: hidden; isolation: isolate;
+              border-radius: 14px; padding: 12px;
+              display: flex; gap: 12px; align-items: center; min-width: 0; min-height: 100px;
+              border: 1px solid rgba(255,255,255,.8);
+              /* 玻璃外阴影 + 内高光 */
+              box-shadow: 0 10px 26px rgba(40,30,80,.34), 0 3px 8px rgba(0,0,0,.18),
+                          inset 0 1px 0 rgba(255,255,255,.45);
+            }
+            /* 封面底：放大 + 轻模糊 + 更透明清晰 */
+            .item::before {
+              content: ''; position: absolute; inset: -24px; z-index: -2;
+              background-image: var(--cover); background-size: cover; background-position: center;
+              filter: blur(2px) brightness(.96) saturate(1.15);
+              transform: scale(1.1); opacity: .42;
+            }
+            /* 玻璃层：斜向反光 + 磨砂 backdrop + 内高光/内阴影 + 暗底保白字可读 */
+            .item::after {
+              content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 14px;
+              background:
+                linear-gradient(115deg, rgba(255,255,255,.3) 0%, rgba(255,255,255,.05) 28%, rgba(255,255,255,0) 52%, rgba(255,255,255,.16) 100%),
+                linear-gradient(90deg, rgba(18,14,34,.52), rgba(18,14,34,.3));
+              -webkit-backdrop-filter: blur(4px) saturate(1.3); backdrop-filter: blur(4px) saturate(1.3);
+              box-shadow: inset 0 1px 0 rgba(255,255,255,.5), inset 0 -1px 0 rgba(0,0,0,.16);
             }
             .cover {
-              width: 54px; height: 54px; border-radius: 9px; flex: 0 0 auto;
-              background: linear-gradient(135deg, #e9e9f6, #d7d7ee);
-              background-size: cover; background-position: center;
+              width: 72px; height: 72px; border-radius: 10px; flex: 0 0 auto;
+              background-image: var(--cover); background-size: cover; background-position: center;
+              border: 1px solid rgba(255,255,255,.35);
+              box-shadow: 0 3px 12px rgba(0,0,0,.35);
             }
             .lv {
-              position: absolute; top: 5px; left: 5px; font-size: 11px; font-weight: 700; color: #fff;
-              padding: 1px 6px; border-radius: 6px; background: #9aa0b8; line-height: 1.4;
+              position: absolute; top: 7px; left: 7px; font-size: 12px; font-weight: 700; color: #fff;
+              padding: 1px 7px; border-radius: 6px; background: #9aa0b8; line-height: 1.4; text-shadow: none;
             }
             .lv.easy   { background: #4fbf6b; }
             .lv.normal { background: #4f8ef7; }
             .lv.hard   { background: #f5a623; }
             .lv.expert { background: #ff6f91; }
             .lv.master { background: #a35cd0; }
-            .lv.append { background: #35bfa8; }
-            .txt { flex: 1; min-width: 0; }
+            .lv.append { background: linear-gradient(135deg, #a06be0 0%, #f06bb0 100%); }
+            .txt { flex: 1; min-width: 0; color: #fff; }
             .title {
-              font-size: 12.5px; font-weight: 700; line-height: 1.35; height: 34px; overflow: hidden;
-              display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-all;
+              /* 单行显示，装不下省略号 */
+              font-size: 16px; font-weight: 800; line-height: 1.35; height: 22px;
+              white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+              /* 艺术字：渐变填充 + 细描边，暗背景上用 drop-shadow 保证可读 */
+              background: linear-gradient(180deg, #ffffff 20%, #ffe6f2 100%);
+              -webkit-background-clip: text; background-clip: text;
+              -webkit-text-fill-color: transparent; color: transparent;
+              -webkit-text-stroke: .3px rgba(60,20,50,.35);
+              filter: drop-shadow(0 1px 3px rgba(0,0,0,.85));
             }
-            .stat { font-size: 12px; color: #6f6f85; margin-top: 4px; white-space: nowrap; }
-            .stat b { color: #e0447a; font-size: 13.5px; }
+            .stat {
+              font-size: 14px; font-weight: 700; color: #fff;
+              margin-top: 6px; white-space: nowrap; text-shadow: 0 1px 3px rgba(0,0,0,.9);
+            }
+            .stat b {
+              /* 箭头左右定数统一白色 */
+              font-size: 16px; font-weight: 800; color: #fff;
+              text-shadow: 0 1px 3px rgba(0,0,0,.9);
+            }
+            /* 艺术字标签：无底色纯文字，FC 粉色 / AP 彩色渐变 */
             .tag {
-              display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .6px; color: #fff;
-              padding: 2px 8px; border-radius: 999px; margin-top: 6px;
+              display: inline-block; font-size: 12px; font-weight: 900; letter-spacing: 1.1px;
+              margin-top: 6px; text-transform: uppercase;
             }
-            .tag.ap { background: linear-gradient(90deg, #ff9bb2, #ff5c8a); }
-            .tag.fc { background: linear-gradient(90deg, #8fb6ff, #5b7cfa); }
+            .tag.fc {
+              color: #ff7eb6;
+              text-shadow: 0 0 6px rgba(255,90,160,.55), 0 1px 3px rgba(0,0,0,.9);
+            }
+            .tag.ap {
+              background: linear-gradient(90deg, #ff5c8a, #ffd166, #7ef0b0, #6db8ff, #c77dff);
+              -webkit-background-clip: text; background-clip: text;
+              -webkit-text-fill-color: transparent; color: transparent;
+              filter: drop-shadow(0 1px 3px rgba(0,0,0,.9));
+            }
             .foot { text-align: center; font-size: 11px; color: #a3a3b8; margin-top: 14px; }
             </style>
             </head>
@@ -209,12 +262,13 @@ public class SekaiService {
                     ? e.getConstant()
                     : constantService.get(e.getMusicId(), e.getDiff(), e.getLevel());
             String cover = jackets.get(e.getMusicId());
+            // --cover 同时驱动前景方封面与 ::before 虚化背景，避免重复内联超长 data URI
             String coverStyle = cover != null
-                    ? " style='background-image:url(\"" + cover + "\")'"
-                    : "";
+                    ? " style='--cover:url(\"" + cover + "\")'"
+                    : " style='--cover:linear-gradient(135deg,#e9e9f6,#d7d7ee)'";
             String tagText = "ap".equals(e.getResultType()) ? "ALL PERFECT" : "FULL COMBO";
-            rows.append("<div class='item'>")
-                    .append("<div class='cover'").append(coverStyle).append("></div>")
+            rows.append("<div class='item'").append(coverStyle).append(">")
+                    .append("<div class='cover'></div>")
                     .append("<div class='lv ").append(e.getDiff()).append("'>").append(lv).append("</div>")
                     .append("<div class='txt'>")
                     .append("<div class='title'>").append(escape(title)).append("</div>")

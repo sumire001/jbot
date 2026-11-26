@@ -33,7 +33,7 @@ import java.util.regex.Pattern;
 @Service
 public class SekaiImageRenderer {
 
-    private static final int HEIGHT_SLACK = 12;        // 截图高度冗余，防亚像素裁切
+    private static final int HEIGHT_CROP = 8;          // 底部裁掉一点，去掉 body 视口外背景分界线
     private static final long PROC_TIMEOUT_SEC = 90;    // 单次 chromium 进程超时
     private static final Pattern DATA_H = Pattern.compile("data-h=\"(\\d+)\"");
 
@@ -57,6 +57,19 @@ public class SekaiImageRenderer {
 
     /** @return PNG 字节；失败抛 IllegalStateException（由 CommandHandler 转成提示文本） */
     public byte[] render(String html) {
+        return render(html, config.getRenderWidth(), 1);
+    }
+
+    /**
+     * 用指定宽度和清晰度渲染任意 HTML（供画廊等其它模块共用同一套本地 Chromium 截图）。
+     * @param html  完整 HTML 文档
+     * @param width 渲染视口宽度（像素），<=0 时用 B30 默认宽度
+     * @param scale 设备像素比（1=原始，2=清晰但更大），<=0 时按 1 处理
+     * @return PNG 字节；失败抛 IllegalStateException
+     */
+    public byte[] render(String html, int width, int scale) {
+        int renderWidth = width > 0 ? width : config.getRenderWidth();
+        int deviceScale = scale > 0 ? scale : 1;
         synchronized (lock) {
             Path dir;
             try {
@@ -72,19 +85,20 @@ public class SekaiImageRenderer {
             try {
                 Files.writeString(htmlFile, injectMeasure(html), StandardCharsets.UTF_8);
 
-                int contentH = measure(htmlFile, profDir);
+                int contentH = measure(htmlFile, profDir, renderWidth, deviceScale);
                 if (contentH <= 0) {
                     contentH = estimateHeight(html);
                     log.warn("[Sekai] 内容高度测量失败，改用估算高度 {}", contentH);
                 }
-                int shotH = contentH + HEIGHT_SLACK;
+                // body 的 padding-bottom(22px) 会多出一段背景，裁掉一部分避免底部出现分界线
+                int shotH = Math.max(1, contentH - HEIGHT_CROP);
 
-                boolean ok = screenshot(htmlFile, pngFile, profDir, shotH);
+                boolean ok = screenshot(htmlFile, pngFile, profDir, shotH, renderWidth, deviceScale);
                 if (!ok || !Files.exists(pngFile) || Files.size(pngFile) == 0) {
                     throw new IllegalStateException("本地 Chromium 截图失败（proot/chromium 未就绪？）");
                 }
                 byte[] bytes = Files.readAllBytes(pngFile);
-                log.info("[Sekai] B30 渲染成功 {}x{}, {} bytes", config.getRenderWidth(), shotH, bytes.length);
+                log.info("[Sekai] 渲染成功 {}x{} @{}x, {} bytes", renderWidth, shotH, deviceScale, bytes.length);
                 return bytes;
             } catch (IllegalStateException e) {
                 throw e;
@@ -112,7 +126,7 @@ public class SekaiImageRenderer {
         return cmd;
     }
 
-    private List<String> chromiumCommonArgs(Path profDir) {
+    private List<String> chromiumCommonArgs(Path profDir, int scale) {
         List<String> a = new ArrayList<>();
         a.add("--headless");
         a.add("--no-sandbox");
@@ -120,15 +134,18 @@ public class SekaiImageRenderer {
         a.add("--disable-dev-shm-usage");
         a.add("--user-data-dir=" + profDir.toAbsolutePath());
         a.add("--hide-scrollbars");
+        if (scale > 1) {
+            a.add("--force-device-scale-factor=" + scale);
+        }
         return a;
     }
 
     /** 第一段：量高度。用 --dump-dom 拿注入了 data-h 的 DOM */
-    private int measure(Path htmlFile, Path profDir) throws Exception {
+    private int measure(Path htmlFile, Path profDir, int width, int scale) throws Exception {
         List<String> cmd = commandPrefix();
-        cmd.addAll(chromiumCommonArgs(profDir));
+        cmd.addAll(chromiumCommonArgs(profDir, scale));
         cmd.add("--dump-dom");
-        cmd.add("--window-size=" + config.getRenderWidth() + ",2400");
+        cmd.add("--window-size=" + width + ",2400");
         cmd.add("file://" + htmlFile.toAbsolutePath());
         String out = runCapture(cmd);
         Matcher m = DATA_H.matcher(out);
@@ -136,11 +153,11 @@ public class SekaiImageRenderer {
     }
 
     /** 第二段：按目标高度截图 */
-    private boolean screenshot(Path htmlFile, Path pngFile, Path profDir, int height) throws Exception {
+    private boolean screenshot(Path htmlFile, Path pngFile, Path profDir, int height, int width, int scale) throws Exception {
         List<String> cmd = commandPrefix();
-        cmd.addAll(chromiumCommonArgs(profDir));
+        cmd.addAll(chromiumCommonArgs(profDir, scale));
         cmd.add("--screenshot=" + pngFile.toAbsolutePath());
-        cmd.add("--window-size=" + config.getRenderWidth() + "," + height);
+        cmd.add("--window-size=" + width + "," + height);
         cmd.add("file://" + htmlFile.toAbsolutePath());
         String out = runCapture(cmd);
         boolean exists = Files.exists(pngFile) && Files.size(pngFile) > 0;
@@ -185,11 +202,11 @@ public class SekaiImageRenderer {
         return html + MEASURE_SCRIPT;
     }
 
-    /** 测量失败时的估算：header 常量 + 行数*行高（6 列网格）。按实测 30 项/5 行≈858 校准 */
+    /** 测量失败时的估算：header 常量 + 行数*行高（3 列网格，卡片含 72px 封面）。按 30 项/10 行校准 */
     private static int estimateHeight(String html) {
         int n = countOccur(html, "class='item'") + countOccur(html, "class=\"item\"");
-        int rows = Math.max(1, (int) Math.ceil(n / 6.0));
-        return 210 + rows * 130;
+        int rows = Math.max(1, (int) Math.ceil(n / 3.0));
+        return 210 + rows * 122;
     }
 
     private static int countOccur(String s, String sub) {

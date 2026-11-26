@@ -160,6 +160,41 @@ bot:
     napcat-webui-url: "http://127.0.0.1:6099"  # NapCat WebUI 后端地址(含端口)，与 J-One 同机用 localhost
     napcat-webui-token: "4cde7ccc1220"      # NapCat WebUI 原始 token（先用它 POST /api/auth/login 换凭证，再查 /api/base/QQVersion）
     qq-version: "unknown"       # 兜底：拉取失败/未配置时显示的 QQ 版本，可手动填真实版本号
+  # Minecraft 服管（/mc 命令组）。RCON 为纯 JDK Socket 实现，无需新增 Maven 依赖、不调用 rcon.exe。
+  # 目标环境：jbot 在 Termux 侧，MC(Forge 1.20.1) 在 proot-distro debian 容器 /games/mc。
+  mc:
+    enabled: true
+    host: 127.0.0.1                  # 机器人与 MC 同机，回环地址最稳；内网 IP 会漂移，勿写死
+    rcon-port: 25575
+    game-port: 25565
+    # 留空 = 自动从 server-properties-path 读 rcon.password，无需把密码写进配置。
+    # 也可显式注入环境变量：MC_RCON_PASSWORD=xxx
+    rcon-password: ${MC_RCON_PASSWORD:}
+    server-properties-path: /games/mc/server.properties
+    connect-timeout-ms: 3000
+    read-timeout-ms: 5000
+    # proot = 机器人跑在 Termux 侧（经 proot-distro 进容器）；local = 机器人与 MC 同一 Linux 环境
+    exec-mode: proot
+    proot-bin: /data/data/com.termux/files/usr/bin/proot-distro
+    container: debian
+    work-dir: /games/mc
+    start-script: run.sh
+    log-file: /games/mc/mc-server.log
+    world-dir: /games/mc/world
+    backup-dir: /games/mc/backups
+    backup-keep: 7               # 备份保留份数，超出按时间删旧
+    restart-notice-seconds: 10   # 重启前全服广播倒计时
+    restart-stop-timeout-seconds: 60
+    restart-up-timeout-seconds: 180  # Forge 冷启动较慢，留足 3 分钟
+    restart-cooldown-seconds: 120    # 两次重启冷却，防群里连点
+    query-admin-only: false      # true 则 list/status/help 也要管理员
+    admin-commands: say,kick,restart,backup  # 代码中另有硬编码强制集，此配置只能加严
+    allowed-groups: []           # 留空=所有群；填群号则仅这些群可用
+    max-say-length: 200
+    max-message-length: 800
+    public-address: "47.107.78.206"   # 对外展示地址（仅信息用途，替代硬编码）；无公网可留空回退到 host:game-port
+    info-cache-seconds: 300           # 静态信息缓存，避免每次 /mc info 都进容器跑 shell
+    info-mods-sample: 8               # info 摘要里展示的 mods 样例条数
   # 出站代理配置（让工具调用经代理出口获取外网信息；DeepSeek 对话默认直连）
   proxy:
     enabled: true               # 是否启用；true 时网页搜索/图片/图库/二次元图/远程git 等走代理

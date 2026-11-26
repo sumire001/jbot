@@ -21,9 +21,16 @@
     --sidebar-group-title: #6b7280;
 
     --bg-body: #0f1219;
-    --bg-card: #1a1f2e;
-    --bg-card-hover: #222839;
+    --bg-card: rgba(26, 31, 46, 0.52);      /* 半透明卡片，配合毛玻璃 */
+    --bg-card-hover: rgba(34, 40, 57, 0.68);
     --bg-tertiary: #232a3b;
+
+    /* 毛玻璃背景 layer */
+    --glass-glow-1: rgba(59, 130, 246, 0.30);
+    --glass-glow-2: rgba(96, 165, 250, 0.20);
+    --glass-grid: rgba(255, 255, 255, 0.045);
+    --mx: 30%; --my: 20%;
+    --mx2: 75%; --my2: 70%;
     --bg-input: #1a1f2e;
     --border-color: #2a3344;
     --border-light: #283246;
@@ -34,15 +41,24 @@
 
     --accent: #3b82f6;
     --accent-hover: #2563eb;
+    --accent-light: #60a5fa;
     --accent-soft: rgba(59,130,246,0.12);
+    --accent-border: rgba(59,130,246,0.3);
+    --accent-glow: rgba(59,130,246,0.3);
+    --accent-glow-strong: rgba(59,130,246,0.4);
     --accent-green: #10b981;
-    --accent-red: #ef4444;
+    --accent-green-soft: rgba(16,185,129,0.08);
+    --accent-green-border: rgba(16,185,129,0.3);
     --accent-orange: #f59e0b;
-    --accent-purple: #8b5cf6;
-    --accent-cyan: #06b6d4;
+    --accent-orange-soft: rgba(245,158,11,0.08);
+    --accent-orange-border: rgba(245,158,11,0.3);
+    --accent-red: #ef4444;
+    --accent-red-soft: rgba(239,68,68,0.1);
+    --accent-red-border: rgba(239,68,68,0.2);
+    --accent-red-hover: rgba(239,68,68,0.18);
 
-    --gradient-primary: linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%);
-    --gradient-sidebar-logo: linear-gradient(135deg, #60a5fa 0%, #3b82f6 100%);
+    --gradient-primary: #3b82f6;   /* 主按钮纯色 无渐变 */
+    --gradient-sidebar-logo: #3b82f6;
 
     --shadow-sm: 0 1px 3px rgba(0,0,0,0.3);
     --shadow-md: 0 4px 12px rgba(0,0,0,0.35);
@@ -70,9 +86,13 @@
     --sidebar-group-title: #94a3b8;
 
     --bg-body: #f3f4f6;
-    --bg-card: #ffffff;
-    --bg-card-hover: #f8fafc;
+    --bg-card: rgba(255, 255, 255, 0.52);
+    --bg-card-hover: rgba(248, 250, 252, 0.72);
     --bg-tertiary: #f1f5f9;
+
+    --glass-glow-1: rgba(59, 130, 246, 0.26);
+    --glass-glow-2: rgba(147, 197, 253, 0.22);
+    --glass-grid: rgba(15, 23, 42, 0.055);
     --bg-input: #ffffff;
     --border-color: #e5e7eb;
     --border-light: #f3f4f6;
@@ -99,7 +119,40 @@ html, body {
     -moz-osx-font-smoothing: grayscale;
 }
 
+/* 后台毛玻璃底：双光斑 + 细网格，随鼠标移动（变量由 app.js 缓动更新） */
+body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background:
+        radial-gradient(circle at var(--mx) var(--my), var(--glass-glow-1) 0%, transparent 42%),
+        radial-gradient(circle at var(--mx2) var(--my2), var(--glass-glow-2) 0%, transparent 46%);
+}
+body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background-image:
+        linear-gradient(var(--glass-grid) 1px, transparent 1px),
+        linear-gradient(90deg, var(--glass-grid) 1px, transparent 1px);
+    background-size: 48px 48px;
+    -webkit-mask-image: radial-gradient(circle at var(--mx) var(--my), #000 0%, transparent 76%);
+    mask-image: radial-gradient(circle at var(--mx) var(--my), #000 0%, transparent 76%);
+}
+
 a { text-decoration: none; color: inherit; }
+
+/* 键盘焦点：仅 Tab 导航时出现描边，鼠标点击不干扰 */
+a:focus-visible,
+button:focus-visible,
+[tabindex]:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
 
 /* ======================== 侧边栏 ======================== */
 .sidebar {
@@ -156,7 +209,7 @@ a { text-decoration: none; color: inherit; }
 .sidebar-logo-text {
     font-size: 20px;
     font-weight: 800;
-    color: #60a5fa;
+    color: var(--accent-light);
     letter-spacing: -0.02em;
 }
 
@@ -323,6 +376,8 @@ body.sidebar-collapsed .sidebar-expand-btn {
 
 .main-content {
     flex: 1;
+    position: relative;
+    z-index: 1;               /* 抬到毛玻璃纹理层之上 */
     margin-left: var(--sidebar-width);
     padding: 32px 36px;
     max-width: 1400px;
@@ -381,7 +436,6 @@ body.sidebar-collapsed .sidebar-expand-btn {
 .stat-card:hover {
     border-color: var(--border-color);
     box-shadow: var(--shadow-sm);
-    transform: translateY(-1px);
 }
 
 .stat-label {
@@ -419,7 +473,6 @@ body.sidebar-collapsed .sidebar-expand-btn {
 .panel:hover {
     border-color: var(--border-color);
     box-shadow: var(--shadow-md);
-    transform: translateY(-2px);
 }
 
 .panel-header {
@@ -522,13 +575,12 @@ body.sidebar-collapsed .sidebar-expand-btn {
 .btn-primary {
     background: var(--gradient-primary);
     color: #fff;
-    box-shadow: 0 2px 8px rgba(59,130,246,0.3);
+    box-shadow: 0 2px 8px var(--accent-glow);
 }
 
 .btn-primary:hover {
-    transform: translateY(-1px);
-    box-shadow: 0 4px 16px rgba(59,130,246,0.4);
-    filter: brightness(1.05);
+    background: var(--accent-hover);
+    box-shadow: 0 4px 16px var(--accent-glow-strong);
 }
 
 .btn-secondary {
@@ -548,13 +600,13 @@ body.sidebar-collapsed .sidebar-expand-btn {
 }
 
 .btn-danger {
-    background: rgba(239,68,68,0.1);
+    background: var(--accent-red-soft);
     color: var(--accent-red);
-    border: 1px solid rgba(239,68,68,0.2);
+    border: 1px solid var(--accent-red-border);
 }
 
 .btn-danger:hover {
-    background: rgba(239,68,68,0.18);
+    background: var(--accent-red-hover);
 }
 
 /* ======================== 表单 ======================== */
@@ -654,9 +706,9 @@ body.sidebar-collapsed .sidebar-expand-btn {
     margin-left: 8px;
 }
 
-.badge-hot { border-color: rgba(59,130,246,0.3); color: var(--accent); background: rgba(59,130,246,0.08); }
-.badge-success { border-color: rgba(16,185,129,0.3); color: var(--accent-green); background: rgba(16,185,129,0.08); }
-.badge-warn { border-color: rgba(245,158,11,0.3); color: var(--accent-orange); background: rgba(245,158,11,0.08); }
+.badge-hot { border-color: var(--accent-border); color: var(--accent); background: var(--accent-soft); }
+.badge-success { border-color: var(--accent-green-border); color: var(--accent-green); background: var(--accent-green-soft); }
+.badge-warn { border-color: var(--accent-orange-border); color: var(--accent-orange); background: var(--accent-orange-soft); }
 
 /* ======================== Toast 提示 ======================== */
 .toast-container {
@@ -743,7 +795,7 @@ body.sidebar-collapsed .sidebar-expand-btn {
     transition: color 0.2s;
 }
 
-.bottom-nav-item.active { color: #60a5fa; }
+.bottom-nav-item.active { color: var(--accent); }
 .bottom-nav-item .nav-icon { width: 20px; height: 20px; }
 
 /* ======================== 遮罩层（移动端侧边栏）======================== */
@@ -891,4 +943,29 @@ body.sidebar-collapsed .sidebar-expand-btn {
 
 @media (max-width: 768px) {
     .skeleton-img { height: 100px; }
+}
+
+/* ======================== 毛玻璃卡片（置于末尾以覆盖上面的同名规则）======================== */
+/* 背景半透明后模糊底层光斑与网格；内高光勾出玻璃边缘 */
+.stat-card,
+.panel,
+.quick-entry-list,
+.toast,
+.skeleton-card,
+.sidebar-expand-btn,
+[style*="var(--bg-card)"] {
+    backdrop-filter: blur(14px) saturate(1.3);
+    -webkit-backdrop-filter: blur(14px) saturate(1.3);
+}
+.stat-card,
+.panel,
+.quick-entry-list {
+    border-color: rgba(255, 255, 255, 0.12);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), var(--shadow-sm);
+}
+:root[data-theme="light"] .stat-card,
+:root[data-theme="light"] .panel,
+:root[data-theme="light"] .quick-entry-list {
+    border-color: rgba(255, 255, 255, 0.75);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), var(--shadow-sm);
 }

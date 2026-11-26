@@ -73,6 +73,31 @@ public class AiConfig {
     /** 网页搜索返回结果条数上限 */
     private int searchMaxResults = 5;
 
+    // ===== 长回复分段发送配置 =====
+    /**
+     * 是否开启长回复分段发送。开启后，超过 replySplitThreshold 字的 AI 回复会按句子切成多条消息依次发送；
+     * 关闭则无论多长都一条发出。默认开启（QQ 单条消息过长体验差且易被折叠）。
+     */
+    private boolean replySplitEnabled = true;
+    /** 触发分段的字数阈值：回复长度超过该值才分段，短回复仍一条发。默认 300 字 */
+    private int replySplitThreshold = 300;
+    /** 每段最大字数：按句子切分后单段不超过该长度（超长单句会硬切）。默认 200 字 */
+    private int replySegmentMaxLength = 200;
+    /** 相邻两段之间的发送间隔（毫秒），模拟真人节奏，避免刷屏。默认 600ms */
+    private int replySegmentDelayMs = 600;
+
+    // ===== 真人式分段发送（人格驱动，AI 自己决定怎么拆）=====
+    /**
+     * 是否开启真人式分段：在提示词中引导 AI 用分隔符把回复拆成几条，模拟真人「先发一句、停一下、再发一段」的节奏。
+     * AI 输出分隔符时按它分条发送；未输出时兜底走上面的机械切分。默认开启。
+     */
+    private boolean personaSplitEnabled = true;
+    /** AI 用来标记消息边界的分隔符，需选正文里几乎不会自然出现的串。默认 ⟦BRK⟧ */
+    private String personaSplitMarker = "⟦BRK⟧";
+    /** 真人式分段的最小/最大停顿（毫秒），每条之间随机取，模拟真人节奏 */
+    private int personaSplitDelayMinMs = 300;
+    private int personaSplitDelayMaxMs = 1200;
+
     public int getTimeoutMillis() {
         return timeoutSeconds * 1000;
     }

@@ -5,12 +5,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
 /**
- * 画廊命令配置：调用外部 HTML→图片 API（htmlcsstoimage / hcti.io）渲染画廊。
+ * 画廊命令配置：渲染统一复用 B30 的本地 Chromium 截图（SekaiImageRenderer），不再依赖外部 API。
  * 对应 config/application.yml 的 bot.gallery 段。
  *
- * 注意：
- * - 全部为 ASCII 键名，不会被 Spring 的 @ConfigurationProperties 绑定器丢弃。
- * - apiKey / apiUser 需要到 hcti.io 注册后填写；未填写时命令会提示配置。
+ * 注意：全部为 ASCII 键名，不会被 Spring 的 @ConfigurationProperties 绑定器丢弃。
  */
 @Data
 @Component
@@ -19,15 +17,6 @@ public class GalleryConfig {
 
     /** 是否启用画廊命令 */
     private boolean enabled = true;
-
-    /** 渲染 API 地址（hcti.io v1 image 端点） */
-    private String apiUrl = "https://hcti.io/v1/image";
-
-    /** hcti 账号 user_id（Basic Auth 用户名） */
-    private String apiUser = "";
-
-    /** hcti API Key（Basic Auth 密码） */
-    private String apiKey = "";
 
     /** 每页列数 */
     private int cols = 6;

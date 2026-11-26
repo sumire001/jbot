@@ -49,10 +49,10 @@ public class CommandConfig {
             "profile",
             "clear-memory",
             "categories",
-            "peek",
             "look",
             "ickb30",
-            "状态"
+            "状态",
+            "mc"
     ));
 
     /**
@@ -90,10 +90,10 @@ public class CommandConfig {
         m.put("profile", "画像");
         m.put("clear-memory", "清空记忆");
         m.put("categories", "分类列表");
-        m.put("peek", "peek");
         m.put("look", "look");
         m.put("ickb30", "ickb30,b30,pjsk b30");
         m.put("状态", "status");
+        m.put("mc", "mcserver");
         DEFAULT_ALIASES = Collections.unmodifiableMap(m);
     }
 
@@ -116,9 +116,11 @@ public class CommandConfig {
         m.put("profile", true);
         m.put("clear-memory", true);
         m.put("categories", false);
-        m.put("peek", false);
         m.put("look", false);
         m.put("状态", false);
+        // /mc 主命令默认公开；say/kick/restart/backup 在 McService 内强制管理员，
+        // 不受此开关影响（配置只能加严，不能放松）。
+        m.put("mc", false);
         DEFAULT_PERMISSIONS = Collections.unmodifiableMap(m);
     }
 
@@ -244,14 +246,22 @@ public class CommandConfig {
 
     /**
      * 获取完整的命令配置视图（用于 WebUI 显示）
-     * 以 ALL_COMMANDS 为基准，合并 aliases 中的配置，确保所有命令都显示
+     * 以实际配置为权威：内置命令按固定顺序在前（未配置则空字符串），
+     * 用户自定义命令（含中文 key）追加在后，避免保存后在前端消失。
      * @return 有序 Map：命令名 -> 别名（可能为空字符串）
      */
     public Map<String, String> getFullCommandView() {
         Map<String, String> view = new LinkedHashMap<>();
+        // 内置命令按固定顺序展示，值取用户实际配置
         for (String cmd : ALL_COMMANDS) {
             String alias = aliases.get(cmd);
             view.put(cmd, alias == null ? "" : alias);
+        }
+        // 自定义命令：aliases 里存在但不在白名单中的，全部补上
+        for (Map.Entry<String, String> e : aliases.entrySet()) {
+            if (!view.containsKey(e.getKey())) {
+                view.put(e.getKey(), e.getValue() == null ? "" : e.getValue());
+            }
         }
         return view;
     }
@@ -288,12 +298,18 @@ public class CommandConfig {
     }
 
     /**
-     * 获取完整权限视图（WebUI 显示），以 ALL_COMMANDS 为基准
+     * 获取完整权限视图（WebUI 显示）
+     * 内置命令在前，自定义命令（含中文 key）追加在后，与实际配置保持一致。
      */
     public Map<String, Boolean> getFullPermissionView() {
         Map<String, Boolean> view = new LinkedHashMap<>();
         for (String cmd : ALL_COMMANDS) {
             view.put(cmd, isAdminRequired(cmd));
+        }
+        for (String cmd : commandPermissions.keySet()) {
+            if (!view.containsKey(cmd)) {
+                view.put(cmd, isAdminRequired(cmd));
+            }
         }
         return view;
     }

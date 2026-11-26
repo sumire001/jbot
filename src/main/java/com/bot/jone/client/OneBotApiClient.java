@@ -340,6 +340,33 @@ public class OneBotApiClient {
     }
 
     /**
+     * 通过 OneBot 上传本地文件到群/好友（upload_group_file / upload_private_file）。
+     * 用 echo 同步等回执，返回是否成功。LLOneBot/NapCat 均支持这两个 action。
+     *
+     * @param file 本地文件绝对路径（OneBot 侧可读）
+     * @param name 展示给用户的文件名
+     */
+    public boolean sendFile(Session session, String msgType, Long targetId, String file, String name) {
+        String action = "group".equals(msgType) ? "upload_group_file" : "upload_private_file";
+        JSONObject params = new JSONObject();
+        params.put("group".equals(msgType) ? "group_id" : "user_id", targetId);
+        params.put("file", file);
+        params.put("name", name);
+        try {
+            CompletableFuture<JSONObject> f = sendRequest(session, action, params);
+            JSONObject resp = f.get(20, TimeUnit.SECONDS);
+            log.info("[文件] 发送成功: action={}, file={}, target={}", action, file, targetId);
+            return resp != null;
+        } catch (TimeoutException e) {
+            log.warn("[文件] 发送超时(20s): action={}, file={}", action, file);
+            return false;
+        } catch (Exception e) {
+            log.error("[文件] 发送失败: action={}, file={}", action, file, e);
+            return false;
+        }
+    }
+
+    /**
      * 串行化同一会话的发送，避免并发/重叠写入导致 Tomcat WS 报
      * "The remote endpoint was in state [TEXT_FULL_WRITING]" 异常。
      */

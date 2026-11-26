@@ -2,13 +2,14 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="shortcut icon" type="image/png" href="/favicon.png?v=1">
     <title>通用设置 - ichikaBot</title>
-    <link rel="stylesheet" href="/css/theme.css?v=20261031g">
+    <link rel="stylesheet" href="/css/theme.css?v=20261124a">
     <!-- Lucide 矢量图标库（defer：并行加载，不阻塞页面渲染） -->
     <script src="/js/lucide.min.js?v=20261031g" defer></script>
-    <script src="/js/app.js?v=20261031h"></script>
+    <script src="/js/app.js?v=20261124a"></script>
+    <script src="/js/theme.js?v=20261031"></script>
     <style id="page-style">
         .page-header {
             display: flex;
@@ -69,11 +70,11 @@
         .badge {
             display: inline-block;
             padding: 2px 8px;
-            background: rgba(0, 217, 255, 0.1);
-            border: 1px solid rgba(0, 217, 255, 0.3);
+            background: var(--accent-soft);
+            border: 1px solid var(--accent-border);
             border-radius: 4px;
             font-size: 11px;
-            color: var(--accent-cyan);
+            color: var(--accent);
             margin-left: 8px;
         }
 
@@ -101,8 +102,8 @@
 
         .form-input:focus {
             outline: none;
-            border-color: var(--accent-cyan);
-            box-shadow: 0 0 0 3px rgba(0, 217, 255, 0.1);
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px var(--accent-soft);
         }
 
         .form-textarea {
@@ -122,8 +123,8 @@
 
         .form-textarea:focus {
             outline: none;
-            border-color: var(--accent-cyan);
-            box-shadow: 0 0 0 3px rgba(0, 217, 255, 0.1);
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px var(--accent-soft);
         }
 
         .form-hint {
@@ -157,7 +158,6 @@
 
         .btn-primary:hover {
             opacity: 0.9;
-            transform: translateY(-1px);
         }
 
         .btn-secondary {
@@ -240,7 +240,7 @@
 
         .toast.success { border-left: 4px solid var(--accent-green); }
         .toast.error { border-left: 4px solid var(--accent-red); }
-        .toast.info { border-left: 4px solid var(--accent-cyan); }
+        .toast.info { border-left: 4px solid var(--accent); }
 
         @keyframes fadeIn {
             from { transform: translateX(100%); opacity: 0; }
@@ -263,11 +263,11 @@
             transition: all 0.2s ease;
         }
 
-        .theme-radio:hover { border-color: var(--accent-cyan); }
+        .theme-radio:hover { border-color: var(--accent); }
 
         .theme-radio.active {
-            border-color: var(--accent-cyan);
-            background: rgba(0, 217, 255, 0.1);
+            border-color: var(--accent);
+            background: var(--accent-soft);
         }
 
         .theme-radio-icon { font-size: 22px; margin-bottom: 4px; display: inline-block; width: 22px; height: 22px; vertical-align: middle; }
@@ -444,9 +444,9 @@
                 <i data-lucide="layout-dashboard" class="nav-icon"></i>
                 <span>概览 Dashboard</span>
             </a>
-            <a href="/monitor-page" class="nav-item">
-                <i data-lucide="activity" class="nav-icon"></i>
-                <span>实时监控 Monitor</span>
+            <a href="/logs-page" class="nav-item">
+                <i data-lucide="scroll-text" class="nav-icon"></i>
+                <span>运行日志 Logs</span>
             </a>
 
             <div class="nav-group-title">核心配置</div>
@@ -605,22 +605,7 @@
                             <label class="switch"><input type="checkbox" id="gallery-enabled"><span class="slider"></span></label>
                         </div>
                         <div class="form-group" style="grid-column: 1 / -1;">
-                            <label class="form-label">hcti 账号 user_id</label>
-                            <input type="text" id="gallery-api-user" class="form-input" placeholder="在 hcti.io 注册后获取">
-                            <div class="form-hint">Basic Auth 用户名（非密码，可明文填写）</div>
-                        </div>
-                        <div class="form-group" style="grid-column: 1 / -1;">
-                            <label class="form-label">hcti API Key</label>
-                            <div style="display:flex;gap:8px;">
-                                <input type="password" id="gallery-api-key" class="form-input" placeholder="留空则不修改">
-                                <button class="btn btn-secondary btn-sm" type="button" onclick="toggleGalleryApiKeyVisibility()" style="white-space:nowrap;">显示</button>
-                            </div>
-                            <div class="form-hint">留空保存时不修改现有 Key</div>
-                        </div>
-                        <div class="form-group" style="grid-column: 1 / -1;">
-                            <label class="form-label">渲染 API 地址</label>
-                            <input type="text" id="gallery-api-url" class="form-input" value="https://hcti.io/v1/image">
-                            <div class="form-hint">外部 HTML→图片 渲染服务地址（htmlcsstoimage / hcti.io）</div>
+                            <div class="form-hint">画廊图片复用 B30 的本地截图渲染，无需外部 API 配置</div>
                         </div>
                         <div class="form-group">
                             <label class="form-label">每页列数</label>
@@ -635,13 +620,13 @@
                             <input type="number" id="gallery-width" class="form-input" min="300" max="2000" value="897">
                         </div>
                         <div class="form-group">
-                            <label class="form-label">清晰度(1-3)</label>
+                            <label class="form-label">清晰度 1 到 3</label>
                             <input type="number" id="gallery-scale" class="form-input" min="1" max="3" value="1">
                         </div>
                         <div class="form-group" style="grid-column: 1 / -1;">
-                            <label class="form-label">缩略图最长边(px, 0=不缩放)</label>
+                            <label class="form-label">缩略图最长边 0 为不缩放</label>
                             <input type="number" id="gallery-thumb-dim" class="form-input" min="0" max="2000" value="360">
-                            <div class="form-hint">内嵌前把图片缩放到此尺寸，控制 base64 体积与免费额度消耗</div>
+                            <div class="form-hint">图片缩放尺寸 控制体积与额度</div>
                         </div>
                     </div>
                     <button class="btn btn-primary" onclick="updateGallery()">保存配置</button>
@@ -656,9 +641,9 @@
                 </div>
                 <div class="config-panel-body">
                     <div class="form-group">
-                        <label class="form-label">系统提示词 (System Prompt)</label>
+                        <label class="form-label">系统提示词</label>
                         <textarea id="ai-system-prompt" class="form-textarea" placeholder="在这里定义AI的角色和行为..."></textarea>
-                        <div class="form-hint">修改后立即生效（热更新），并持久化到配置文件。最大 10000 字符。</div>
+                        <div class="form-hint">修改后立即生效并保存 最大 10000 字符</div>
                     </div>
                     <div style="display:flex;gap:10px;">
                         <button class="btn btn-primary" onclick="updateSystemPrompt()" style="flex:1;">保存人格设定</button>
@@ -675,7 +660,7 @@
                 </div>
                 <div class="config-panel-body">
                     <div class="form-group">
-                        <label class="form-label">查询用户画像（QQ号）</label>
+                        <label class="form-label">查询用户画像</label>
                         <div style="display:flex;gap:8px;">
                             <input type="number" id="user-memory-qq" class="form-input" placeholder="输入QQ号查询">
                             <button class="btn btn-secondary btn-sm" type="button" onclick="getUserMemory()">查询</button>
@@ -689,7 +674,7 @@
                         </div>
                         <div class="form-group">
                             <label class="form-label">特征描述</label>
-                            <textarea id="user-memory-traits" class="form-textarea" placeholder="用逗号分隔多个特征，如：喜欢游戏，技术宅，爱吐槽"></textarea>
+                            <textarea id="user-memory-traits" class="form-textarea" placeholder="用逗号分隔 如 喜欢游戏 技术宅"></textarea>
                         </div>
                         <div style="display:flex;gap:10px;">
                             <button class="btn btn-primary" onclick="saveUserMemory()">保存画像</button>
@@ -699,7 +684,7 @@
                     </div>
                     
                     <div id="user-memory-list" style="margin-top:16px;">
-                        <div class="form-hint">暂无用户画像数据，点击刷新按钮加载</div>
+                        <div class="form-hint">暂无数据 点击刷新</div>
                     </div>
                 </div>
             </div>
@@ -747,7 +732,7 @@
                             <input type="number" id="proxy-port" class="form-input" min="1" max="65535" placeholder="7890">
                         </div>
                         <div class="form-group" style="grid-column: 1 / -1;">
-                            <label class="form-label">用户名（匿名代理留空）</label>
+                            <label class="form-label">用户名 匿名代理留空</label>
                             <input type="text" id="proxy-username" class="form-input" placeholder="留空表示匿名">
                         </div>
                         <div class="form-group" style="grid-column: 1 / -1;">
@@ -756,9 +741,9 @@
                             <div class="form-hint">留空保存时不修改现有密码</div>
                         </div>
                         <div class="form-group" style="grid-column: 1 / -1;">
-                            <label class="form-label">不走代理的主机 (| 分隔，支持 *.domain)</label>
+                            <label class="form-label">不走代理的主机 用 | 分隔</label>
                             <input type="text" id="proxy-nonhosts" class="form-input">
-                            <div class="form-hint">默认含 localhost/127.0.0.1/api.deepseek.com，使 DeepSeek 对话直连、工具走代理</div>
+                            <div class="form-hint">默认含 localhost 127.0.0.1 api.deepseek.com</div>
                         </div>
                     </div>
                     <button class="btn btn-primary" onclick="updateProxy()">保存配置</button>
@@ -774,9 +759,9 @@
                 </div>
                 <div class="config-panel-body">
                     <div class="form-group">
-                        <label class="form-label">管理员 QQ 列表（逗号 / 换行分隔）</label>
-                        <textarea id="admin-qq-list" class="form-textarea" style="min-height:90px;" placeholder="例如：123456, 654321"></textarea>
-                        <div class="form-hint">拥有最高权限的 QQ。修改后立即生效。</div>
+                        <label class="form-label">管理员 QQ 列表</label>
+                        <textarea id="admin-qq-list" class="form-textarea" style="min-height:90px;" placeholder="123456 654321"></textarea>
+                        <div class="form-hint">最高权限 QQ 立即生效</div>
                     </div>
                     <button class="btn btn-primary" onclick="updateAdmin()">保存管理员配置</button>
                 </div>
@@ -824,11 +809,6 @@
                     // 画廊配置（画师图/画廊，归入通用设置）
                     if (json.gallery) {
                         document.getElementById('gallery-enabled').checked = json.gallery.enabled;
-                        document.getElementById('gallery-api-user').value = json.gallery.apiUser || '';
-                        document.getElementById('gallery-api-key').value = json.gallery.apiKey || '';
-                        document.getElementById('gallery-api-key').dataset.original = json.gallery.apiKey || '';
-                        document.getElementById('gallery-api-url').value = json.gallery.apiUrl || '';
-                        document.getElementById('gallery-api-url').dataset.original = json.gallery.apiUrl || '';
                         document.getElementById('gallery-cols').value = json.gallery.cols;
                         document.getElementById('gallery-rows').value = json.gallery.rows;
                         document.getElementById('gallery-width').value = json.gallery.width;
@@ -848,6 +828,12 @@
                     if (json.admin) {
                         document.getElementById('admin-qq-list').value = (json.admin.qqList || []).join(', ');
                     }
+                    // AI 人格设定回显（后端 /api/config/all 已返回 ai.systemPrompt）
+                    const promptEl = document.getElementById('ai-system-prompt');
+                    if (promptEl && json.ai && json.ai.systemPrompt) {
+                        promptEl.value = json.ai.systemPrompt;
+                        updatePromptCount();
+                    }
                 }
             } catch (e) { console.error(e); }
         }
@@ -859,7 +845,7 @@
             // 获取所有已知命令名（取 aliases 和 permissions 的并集）
             const allCmds = new Set([...Object.keys(aliases || {}), ...Object.keys(permissions || {})]);
             if (allCmds.size === 0) {
-                container.innerHTML = '<div class="form-hint" style="padding:12px 16px;">暂无命令配置，可在下方添加</div>';
+                container.innerHTML = '<div class="form-hint" style="padding:12px 16px;">暂无命令配置</div>';
                 return;
             }
             allCmds.forEach(cmd => {
@@ -1078,18 +1064,6 @@
             }
         }
 
-        function toggleGalleryApiKeyVisibility() {
-            const input = document.getElementById('gallery-api-key');
-            const btn = event.target;
-            if (input.type === 'password') {
-                input.type = 'text';
-                btn.textContent = '隐藏';
-            } else {
-                input.type = 'password';
-                btn.textContent = '显示';
-            }
-        }
-
         async function updateGallery() {
             const data = new URLSearchParams({
                 enabled: document.getElementById('gallery-enabled').checked,
@@ -1099,27 +1073,11 @@
                 scale: document.getElementById('gallery-scale').value,
                 thumbDim: document.getElementById('gallery-thumb-dim').value
             });
-            const userInput = document.getElementById('gallery-api-user');
-            const keyInput = document.getElementById('gallery-api-key');
-            if (userInput.value && userInput.value !== userInput.dataset.original) {
-                data.append('apiUser', userInput.value);
-            }
-            if (keyInput.value && keyInput.value !== keyInput.dataset.original) {
-                data.append('apiKey', keyInput.value);
-            }
-            // apiUrl 仅在用户改动时提交（默认与占位一致也视为未改）
-            const urlInput = document.getElementById('gallery-api-url');
-            if (urlInput.value && urlInput.value !== urlInput.dataset.original) {
-                data.append('apiUrl', urlInput.value);
-            }
             try {
                 const res = await fetch('/api/config/gallery?' + data, { method: 'POST' });
                 const json = await res.json();
                 if (json.success) {
                     showToast('画廊配置已更新并持久化', 'success');
-                    userInput.dataset.original = userInput.value;
-                    keyInput.dataset.original = keyInput.value;
-                    urlInput.dataset.original = urlInput.value;
                 } else {
                     showToast('更新失败: ' + json.message, 'error');
                 }
@@ -1161,7 +1119,7 @@
                 if (json.success) {
                     document.getElementById('ai-system-prompt').value = json.systemPrompt;
                     updatePromptCount();
-                    showToast('已恢复默认人格，请点击保存按钮确认', 'info');
+                    showToast('已恢复默认人格 请保存', 'info');
                 } else {
                     showToast('获取默认提示词失败: ' + json.message, 'error');
                 }
@@ -1220,11 +1178,11 @@
                 if (json.success) {
                     const list = document.getElementById('user-memory-list');
                     if (json.users && json.users.length > 0) {
-                        list.innerHTML = '<div class="form-hint">用户画像列表（点击查看详情）</div>';
+                        list.innerHTML = '<div class="form-hint">用户画像列表</div>';
                         json.users.forEach(user => {
                             const item = document.createElement('div');
                             item.style.cssText = 'padding:10px;background:var(--bg-tertiary);border-radius:8px;margin-bottom:8px;cursor:pointer;border:1px solid var(--border-color);transition:all 0.2s;';
-                            item.onmouseover = () => item.style.borderColor = 'var(--accent-cyan)';
+                            item.onmouseover = () => item.style.borderColor = 'var(--accent)';
                             item.onmouseout = () => item.style.borderColor = 'var(--border-color)';
                             item.onclick = () => {
                                 document.getElementById('user-memory-qq').value = user.qq;
@@ -1260,7 +1218,7 @@
                     document.getElementById('user-memory-details').style.display = 'block';
                     document.getElementById('user-memory-nickname').value = '';
                     document.getElementById('user-memory-traits').value = '';
-                    showToast('未找到该用户画像，可创建新画像', 'info');
+                    showToast('未找到画像', 'info');
                 }
             } catch (e) { showToast('请求失败: ' + e.message, 'error'); }
         }
@@ -1354,7 +1312,7 @@
         function statusBadge(status) {
             const color = {
                 READY: 'var(--accent-green)', MISSING: 'var(--accent-red)',
-                DOWNLOADING: 'var(--accent-cyan)', ERROR: 'var(--accent-red)',
+                DOWNLOADING: 'var(--accent)', ERROR: 'var(--accent-red)',
                 DISABLED: 'var(--text-secondary)'
             }[status] || 'var(--text-secondary)';
             return `<span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;border:1px solid ${color};color:${color};">${status}</span>`;
@@ -1364,7 +1322,7 @@
             const list = document.getElementById('model-list');
             list.innerHTML = '';
             if (!configured.length) {
-                list.innerHTML = '<div class="form-hint">未配置任何模型（在 bot.models.models 中添加 key 即可）。</div>';
+                list.innerHTML = '<div class="form-hint">暂无模型 请在 bot.models.models 添加 key</div>';
             }
             configured.forEach(m => {
                 const card = document.createElement('div');
@@ -1378,13 +1336,13 @@
                 card.innerHTML = `
                     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
                         <div><b style="color:var(--text-primary);">${m.key}</b>
-                            <span style="color:var(--text-secondary);font-size:12px;">（${m.type}，维度 ${m.dim || 'N/A'}）</span></div>
+                            <span style="color:var(--text-secondary);font-size:12px;">${m.type} 维度 ${m.dim || 'N/A'}</span></div>
                         ${statusBadge(m.status)}
                     </div>
                     <div style="font-size:12px;color:var(--text-secondary);margin-bottom:8px;">${m.message || ''}</div>
-                    <div style="font-size:12px;color:var(--text-secondary);margin-bottom:4px;">本地目录：<code>${m.localDir}</code></div>
+                    <div style="font-size:12px;color:var(--text-secondary);margin-bottom:4px;">目录 <code>${m.localDir}</code></div>
                     ${fileRows}
-                    ${missing.length ? `<button class="btn btn-primary btn-sm" style="margin-top:10px;" onclick="downloadModel('${m.key}')">下载缺失文件（${missing.length}）</button>` : ''}
+                    ${missing.length ? `<button class="btn btn-primary btn-sm" style="margin-top:10px;" onclick="downloadModel('${m.key}')">下载缺失 ${missing.length} 个文件</button>` : ''}
                 `;
                 list.appendChild(card);
             });
@@ -1395,12 +1353,12 @@
                 const item = document.createElement('div');
                 item.style.cssText = 'padding:12px;background:var(--bg-tertiary);border:1px solid var(--border-color);border-radius:10px;margin-bottom:10px;';
                 const files = (c.files || []).map(f =>
-                    `<div style="font-size:11px;color:var(--text-secondary);word-break:break-all;">• ${f.name} — <a href="${f.url}" target="_blank" style="color:var(--accent-cyan);">${f.url}</a></div>`).join('');
+                    `<div style="font-size:11px;color:var(--text-secondary);word-break:break-all;">• ${f.name} — <a href="${f.url}" target="_blank" style="color:var(--accent);">${f.url}</a></div>`).join('');
                 item.innerHTML = `
                     <div style="margin-bottom:4px;"><b style="color:var(--text-primary);">${c.key}</b>
-                        <span style="color:var(--text-secondary);font-size:12px;">（${c.type}，维度 ${c.dim || 'N/A'}）</span></div>
+                        <span style="color:var(--text-secondary);font-size:12px;">${c.type} 维度 ${c.dim || 'N/A'}</span></div>
                     <div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px;">${c.description || ''}</div>
-                    <div style="font-size:12px;color:var(--text-secondary);margin-bottom:4px;">建议本地目录：<code>${c.recommendedLocalDir}</code></div>
+                    <div style="font-size:12px;color:var(--text-secondary);margin-bottom:4px;">建议目录 <code>${c.recommendedLocalDir}</code></div>
                     ${files}
                 `;
                 cat.appendChild(item);
@@ -1433,7 +1391,6 @@
         if (typeof resetSystemPrompt !== 'undefined') window.resetSystemPrompt = resetSystemPrompt;
         if (typeof saveUserMemory !== 'undefined') window.saveUserMemory = saveUserMemory;
         if (typeof setGeneralTheme !== 'undefined') window.setGeneralTheme = setGeneralTheme;
-        if (typeof toggleGalleryApiKeyVisibility !== 'undefined') window.toggleGalleryApiKeyVisibility = toggleGalleryApiKeyVisibility;
         if (typeof updateAdmin !== 'undefined') window.updateAdmin = updateAdmin;
         if (typeof updateCache !== 'undefined') window.updateCache = updateCache;
         if (typeof updateCompression !== 'undefined') window.updateCompression = updateCompression;
@@ -1449,7 +1406,7 @@
     <nav class="bottom-nav">
         <div class="bottom-nav-items">
             <a href="/" class="bottom-nav-item"><i data-lucide="layout-dashboard" class="nav-icon"></i><span>概览</span></a>
-            <a href="/monitor-page" class="bottom-nav-item"><i data-lucide="activity" class="nav-icon"></i><span>监控</span></a>
+            <a href="/logs-page" class="bottom-nav-item"><i data-lucide="scroll-text" class="nav-icon"></i><span>日志</span></a>
             <a href="/memes-page" class="bottom-nav-item"><i data-lucide="image" class="nav-icon"></i><span>表情</span></a>
             <a href="/batch-upload-page" class="bottom-nav-item"><i data-lucide="upload" class="nav-icon"></i><span>上传</span></a>
             <a href="/general-settings-page" class="bottom-nav-item active"><i data-lucide="settings" class="nav-icon"></i><span>设置</span></a>
@@ -1458,7 +1415,6 @@
 
     <div class="toast-container" id="toast-container"></div>
 
-    <script src="/js/theme.js?v=20261031"></script>
     
 </body>
 </html>

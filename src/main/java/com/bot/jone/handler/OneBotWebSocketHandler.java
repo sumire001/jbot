@@ -150,8 +150,11 @@ public class OneBotWebSocketHandler {
                 MESSAGE_EXECUTOR.submit(() -> {
                     try {
                         applicationContext.getBean(CommandHandler.class).handle(finalEvent, session);
-                    } catch (Exception e) {
-                        log.error("消息处理异常(异步线程)", e);
+                    } catch (Throwable t) {
+                        // 必须捕获 Throwable：submit(Runnable) 内部用 FutureTask 吞掉所有 Error
+                        // （如 ExceptionInInitializerError / NoClassDefFoundError），
+                        // 若这里只 catch Exception，表现为「消息收到但完全没反应且日志无异常」。
+                        log.error("消息处理异常(异步线程)", t);
                     }
                 });
             } else if ("notice".equals(postType)) {

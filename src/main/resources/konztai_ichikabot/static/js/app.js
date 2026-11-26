@@ -199,3 +199,38 @@
         initRouter();
     }
 })();
+
+/* ===================== 毛玻璃背景光斑跟随鼠标 ===================== */
+(function () {
+    'use strict';
+    var root = document.documentElement;
+    var x1 = 30, y1 = 20, x2 = 75, y2 = 70;       // 当前位置
+    var t1x = 30, t1y = 20, t2x = 75, t2y = 70;   // 目标位置
+    var running = false;
+
+    function tick() {
+        x1 += (t1x - x1) * 0.08;
+        y1 += (t1y - y1) * 0.08;
+        x2 += (t2x - x2) * 0.08;
+        y2 += (t2y - y2) * 0.08;
+        root.style.setProperty('--mx', x1.toFixed(2) + '%');
+        root.style.setProperty('--my', y1.toFixed(2) + '%');
+        root.style.setProperty('--mx2', x2.toFixed(2) + '%');
+        root.style.setProperty('--my2', y2.toFixed(2) + '%');
+        var delta = Math.abs(t1x - x1) + Math.abs(t1y - y1) +
+                    Math.abs(t2x - x2) + Math.abs(t2y - y2);
+        if (delta > 0.15) {
+            requestAnimationFrame(tick);
+        } else {
+            running = false;
+        }
+    }
+
+    document.addEventListener('mousemove', function (e) {
+        t1x = (e.clientX / window.innerWidth) * 100;
+        t1y = (e.clientY / window.innerHeight) * 100;
+        t2x = 100 - t1x * 0.75;
+        t2y = 100 - t1y * 0.75;
+        if (!running) { running = true; requestAnimationFrame(tick); }
+    }, { passive: true });
+})();

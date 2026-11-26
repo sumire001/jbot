@@ -1,6 +1,5 @@
 package com.bot.jone.service;
 
-import com.alibaba.fastjson2.JSONObject;
 import com.bot.jone.config.GalleryConfig;
 import com.bot.jone.config.ImagesConfig;
 import org.slf4j.Logger;
@@ -15,10 +14,6 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -30,18 +25,47 @@ import java.util.Set;
 
 /**
  * 画廊渲染服务：
- * 扫描分类目录 → 生成毛玻璃画廊 HTML（图片 base64 内嵌）→ 调用外部 HTML→图片 API
- * （hcti.io）渲染并下载 PNG → 按 (目录, 文件数, 最新修改时间) 缓存，避免重复烧额度。
+ * 扫描分类目录 → 生成毛玻璃画廊 HTML（图片 base64 内嵌）→ 复用 B30 的本地 Chromium 截图渲染 PNG
+ * → 按 (目录, 文件数, 最新修改时间) 缓存，避免重复渲染。
  *
- * 与 tools/gallery.py 的区别：不再依赖本地 Python / 浏览器，纯 Java + 外部 API。
+ * 渲染统一走 SekaiImageRenderer（proot/chromium，与 /ickb30 共用），不再依赖外部 hcti API 或额度。
  */
 @Service
 public class GalleryService {
 
     private static final Logger log = LoggerFactory.getLogger(GalleryService.class);
 
+    @Autowired
+    private com.bot.jone.sekai.SekaiImageRenderer sekaiImageRenderer;
+
     private static final Set<String> IMG_EXT = Set.of(
             ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tiff", ".tif");
+
+    /**
+     * 按文件名数字排序：纯数字文件名（如 1.gif / 10.gif）按数值排，非数字文件名按名称排在数字之后。
+     * 保证截图网格顺序为 1,2,3…10…100 的自然顺序，且与 /look -n 按文件名取图的语义一致。
+     */
+    public static final Comparator<File> NUMERIC_NAME_COMPARATOR = (a, b) -> {
+        Long na = extractNameNumber(a.getName());
+        Long nb = extractNameNumber(b.getName());
+        if (na != null && nb != null) {
+            return Long.compare(na, nb);
+        }
+        if (na != null) {
+            return -1;
+        }
+        if (nb != null) {
+            return 1;
+        }
+        return a.getName().compareToIgnoreCase(b.getName());
+    };
+
+    /** 文件名去掉扩展名后若为纯数字则返回该数值，否则返回 null */
+    private static Long extractNameNumber(String name) {
+        int dot = name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name;
+        return base.matches("\\d+") ? Long.parseLong(base) : null;
+    }
 
     /** 毛玻璃画廊模板（与 data/images/memes/mydemo.html 同款风格，仅替换三个占位符） */
     private static final String TEMPLATE = """
@@ -53,52 +77,37 @@ public class GalleryService {
             <style>
             * { margin:0; padding:0; box-sizing:border-box; }
             
-            /* 1. 让 body 撑满全屏，作为毛玻璃的载体 */
+            /* 1. body 纯白背景，高度随内容，不再撑满一屏 */
             body {
-            min-height: 100vh;
-            /* 背景渐变直接铺满全屏 */
-            background: linear-gradient(135deg, #FFFFFF 20%, #FFDCF4 100%);
+            background: #FFFFFF;
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            /* 内容整体居中，但背景是全屏的 */
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            padding: 40px 20px;
+            padding: 24px 16px;
             }
-            
-            /* 2. 去掉固定宽度限制，让毛玻璃铺满全屏 */
+
+            /* 2. 内容容器纯白，无毛玻璃效果 */
             .glass-container {
             width: 100%;
-            max-width: 100%; /* 关键：取消 900px 限制 */
-            padding: 40px 20px;
-            background: rgba(255, 255, 255, 0.15);
-            backdrop-filter: blur(16px);
-            -webkit-backdrop-filter: blur(16px);
-            border-radius: 0; /* 全屏时通常不需要圆角，或改为 0 */
-            border: none; /* 全屏时去掉边框更自然 */
-            box-shadow: none; /* 全屏时阴影效果不明显，可去掉 */
-            /* 如果希望内容区有内边距，但背景铺满，可以用 min-height */
-            min-height: 100vh;
+            max-width: 100%;
+            padding: 12px 8px;
+            background: #FFFFFF;
             display: flex;
             flex-direction: column;
-            justify-content: center;
+            justify-content: flex-start;
             align-items: center;
             }
-            
+
             /* 3. 给表格加一个最大宽度，避免超宽屏下表格里内容太稀疏 */
             .table-wrapper {
             width: 100%;
             max-width: 1200px; /* 可根据需要调整 */
             }
-            
+
             .glass-container h2 {
             color: #191970;
             text-align: center;
-            margin-bottom: 30px;
+            margin-bottom: 20px;
             font-size: 1.6rem;
             font-weight: 500;
-            text-shadow: 0 2px 4px rgba(0, 0, 0, 0.35);
             }
             
             .glass-container p {
@@ -118,7 +127,7 @@ public class GalleryService {
             }
             
             .emoji-table td {
-            background: rgba(255, 255, 255, 0.05);
+            background: #FFFFFF;
             padding: 12px;
             border-radius: 12px;
             text-align: center;
@@ -128,9 +137,9 @@ public class GalleryService {
             vertical-align: middle;
             word-break: break-all;
             }
-            
+
             .emoji-table td:hover {
-            background: rgba(255, 255, 255, 0.25);
+            background: #F7F7F7;
             transform: scale(1.04);
             box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
             }
@@ -203,7 +212,7 @@ public class GalleryService {
             return null;
         }
         List<File> images = new ArrayList<>(Arrays.asList(all));
-        images.sort(Comparator.comparing(File::getName));
+        images.sort(NUMERIC_NAME_COMPARATOR);
 
         int perPage = galleryConfig.getCols() * galleryConfig.getRows();
         int total = (images.size() + perPage - 1) / perPage;
@@ -223,8 +232,15 @@ public class GalleryService {
 
         List<File> pageImgs = images.subList((page - 1) * perPage, Math.min(page * perPage, images.size()));
         String html = buildHtml(category, pageImgs, page, total, perPage, images.size());
-        byte[] bytes = renderViaApi(html);
-        if (bytes == null) {
+        byte[] bytes;
+        try {
+            // 复用 B30 的本地 Chromium 截图（proot），不再依赖 hcti 外部 API
+            bytes = sekaiImageRenderer.render(html, galleryConfig.getWidth(), galleryConfig.getScale());
+        } catch (Exception e) {
+            log.error("[Gallery] 本地截图失败", e);
+            return null;
+        }
+        if (bytes == null || bytes.length == 0) {
             return null;
         }
         try {
@@ -234,60 +250,6 @@ public class GalleryService {
         } catch (IOException e) {
             log.error("[Gallery] 写入 PNG 失败: {}", png, e);
             return null;
-        }
-    }
-
-    /**
-     * 调用外部 API 渲染 HTML 并下载 PNG 字节。
-     */
-    private byte[] renderViaApi(String html) {
-        HttpURLConnection conn = null;
-        try {
-            URL url = new URL(galleryConfig.getApiUrl());
-            conn = (HttpURLConnection) url.openConnection();
-            conn.setRequestMethod("POST");
-            conn.setConnectTimeout(30000);
-            conn.setReadTimeout(60000);
-            String auth = Base64.getEncoder().encodeToString(
-                    (galleryConfig.getApiUser() + ":" + galleryConfig.getApiKey()).getBytes(StandardCharsets.UTF_8));
-            conn.setRequestProperty("Authorization", "Basic " + auth);
-            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-            conn.setDoOutput(true);
-
-            JSONObject req = new JSONObject();
-            req.put("html", html);
-            req.put("full_screen", true);
-            req.put("device_scale", galleryConfig.getScale());
-            req.put("width", galleryConfig.getWidth());
-            try (OutputStream os = conn.getOutputStream()) {
-                os.write(req.toJSONString().getBytes(StandardCharsets.UTF_8));
-            }
-
-            int code = conn.getResponseCode();
-            if (code != 200) {
-                log.error("[Gallery] hcti 返回错误 {}: {}", code, readString(conn.getErrorStream()));
-                return null;
-            }
-            String resp = readString(conn.getInputStream());
-            String imageUrl = JSONObject.parseObject(resp).getString("url");
-            if (imageUrl == null) {
-                log.error("[Gallery] hcti 响应缺少 url: {}", resp);
-                return null;
-            }
-
-            HttpURLConnection imgConn = (HttpURLConnection) new URL(imageUrl).openConnection();
-            imgConn.setConnectTimeout(30000);
-            imgConn.setReadTimeout(60000);
-            try (InputStream is = imgConn.getInputStream()) {
-                return is.readAllBytes();
-            }
-        } catch (Exception e) {
-            log.error("[Gallery] 调用 hcti 渲染失败", e);
-            return null;
-        } finally {
-            if (conn != null) {
-                conn.disconnect();
-            }
         }
     }
 
@@ -332,13 +294,17 @@ public class GalleryService {
         try {
             BufferedImage img = ImageIO.read(f);
             if (img != null) {
+                boolean hasAlpha = img.getColorModel().hasAlpha();
                 int w = img.getWidth(), h = img.getHeight();
                 if (maxDim > 0) {
                     double sc = Math.min(1.0, (double) maxDim / Math.max(w, h));
                     if (sc < 1.0) {
                         int nw = Math.max(1, (int) (w * sc));
                         int nh = Math.max(1, (int) (h * sc));
-                        BufferedImage scaled = new BufferedImage(nw, nh, BufferedImage.TYPE_INT_RGB);
+                        // 有透明通道用 ARGB 缩放保留透明；无透明才用 RGB。
+                        // 之前统一 TYPE_INT_RGB 把透明像素涂成黑色，是画廊黑底的根本原因。
+                        BufferedImage scaled = new BufferedImage(nw, nh,
+                                hasAlpha ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
                         Graphics2D g = scaled.createGraphics();
                         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
                         g.drawImage(img, 0, 0, nw, nh, null);
@@ -347,8 +313,11 @@ public class GalleryService {
                     }
                 }
                 ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                ImageIO.write(img, "jpg", baos);
-                return "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(baos.toByteArray());
+                // 有透明通道写 PNG（网页里保留透明，人物悬浮在卡片背景上）；不透明图继续用 JPEG 控体积
+                boolean alpha = img.getColorModel().hasAlpha();
+                String mime = alpha ? "image/png" : "image/jpeg";
+                ImageIO.write(img, alpha ? "png" : "jpg", baos);
+                return "data:" + mime + ";base64," + Base64.getEncoder().encodeToString(baos.toByteArray());
             }
         } catch (Exception e) {
             // GIF 等 ImageIO 解码会抛异常（已知 JDK bug），落到下方原始字节兜底
@@ -416,16 +385,4 @@ public class GalleryService {
         Files.write(meta.toPath(), content.getBytes(StandardCharsets.UTF_8));
     }
 
-    private static String readString(InputStream is) throws IOException {
-        if (is == null) {
-            return "";
-        }
-        ByteArrayOutputStream baos = new ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
-        int n;
-        while ((n = is.read(buf)) != -1) {
-            baos.write(buf, 0, n);
-        }
-        return baos.toString(StandardCharsets.UTF_8);
-    }
 }

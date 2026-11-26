@@ -26,11 +26,11 @@ public class WebUIController {
     }
 
     /**
-     * 监控页（实时监控 Monitor）
+     * 运行日志页（SSE 流式推送）
      */
-    @GetMapping("/monitor-page")
-    public String monitorPage() {
-        return "monitor";
+    @GetMapping("/logs-page")
+    public String logsPage() {
+        return "logs";
     }
 
     /**

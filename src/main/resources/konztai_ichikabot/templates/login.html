@@ -2,28 +2,39 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="shortcut icon" type="image/png" href="/favicon.png?v=1">
     <title>登录 - ichikaBot</title>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         :root {
-            --bg-primary: #0a0e1a;
-            --bg-secondary: #131826;
-            --bg-tertiary: #1c2333;
+            --bg-body: #0f1219;
+            --bg-card: #1a1f2e;
+            --bg-card-glass: rgba(26, 31, 46, 0.40);
+            --bg-tertiary: #232a3b;
             --border-color: #2a3344;
-            --text-primary: #e4e7ef;
-            --text-secondary: #8b95a8;
-            --accent-cyan: #00d9ff;
-            --accent-purple: #b14cff;
-            --accent-green: #00ff9d;
-            --accent-red: #ff4757;
-            --gradient-primary: linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%);
-            --safe-area-bottom: env(safe-area-inset-bottom);
+            --text-primary: #f1f5f9;
+            --text-secondary: #94a3b8;
+            --accent: #3b82f6;
+            --accent-hover: #2563eb;
+            --accent-soft: rgba(59, 130, 246, 0.12);
+            --accent-border: rgba(59, 130, 246, 0.3);
+            --accent-glow: rgba(59, 130, 246, 0.3);
+            --accent-green: #10b981;
+            --accent-green-soft: rgba(16, 185, 129, 0.1);
+            --accent-green-border: rgba(16, 185, 129, 0.3);
+            --accent-red: #ef4444;
+            --accent-red-soft: rgba(239, 68, 68, 0.1);
+            --accent-red-border: rgba(239, 68, 68, 0.3);
+            --gradient-primary: #3b82f6;
+            --mx: 32%;
+            --my: 32%;
+            --mx2: 70%;
+            --my2: 66%;
         }
         body {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-            background: var(--bg-primary);
+            background: var(--bg-body);
             color: var(--text-primary);
             min-height: 100dvh;
             display: flex;
@@ -35,10 +46,22 @@
         body::before {
             content: '';
             position: absolute;
-            top: 0; left: 0; width: 100%; height: 100%;
+            inset: 0;
             background:
-                radial-gradient(circle at 30% 20%, rgba(0, 217, 255, 0.12) 0%, transparent 50%),
-                radial-gradient(circle at 70% 80%, rgba(177, 76, 255, 0.12) 0%, transparent 50%);
+                radial-gradient(circle at var(--mx) var(--my), rgba(59, 130, 246, 0.42) 0%, transparent 34%),
+                radial-gradient(circle at var(--mx2) var(--my2), rgba(96, 165, 250, 0.32) 0%, transparent 38%);
+            pointer-events: none;
+        }
+        body::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background-image:
+                linear-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+            background-size: 48px 48px;
+            -webkit-mask-image: radial-gradient(circle at var(--mx) var(--my), #000 0%, transparent 78%);
+            mask-image: radial-gradient(circle at var(--mx) var(--my), #000 0%, transparent 78%);
             pointer-events: none;
         }
         .login-container {
@@ -55,7 +78,7 @@
             width: 64px; height: 64px;
             border-radius: 16px;
             margin: 0 auto 16px;
-            box-shadow: 0 0 30px rgba(0, 217, 255, 0.4);
+            box-shadow: 0 4px 16px var(--accent-glow);
             display: flex; align-items: center; justify-content: center;
         }
         .logo-icon-img {
@@ -64,11 +87,19 @@
         .logo-title { font-size: 24px; font-weight: 700; }
         .logo-subtitle { font-size: 14px; color: var(--text-secondary); margin-top: 4px; }
         .card {
-            background: var(--bg-secondary);
-            border: 1px solid var(--border-color);
+            position: relative;
+            background:
+                radial-gradient(circle at var(--gx, 50%) var(--gy, 50%), rgba(255, 255, 255, 0.08), transparent 55%),
+                var(--bg-card-glass);
+            border: 1px solid rgba(255, 255, 255, 0.18);
             border-radius: 20px;
             padding: 28px;
-            backdrop-filter: blur(20px);
+            backdrop-filter: blur(14px) saturate(1.3);
+            -webkit-backdrop-filter: blur(14px) saturate(1.3);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 16px 40px rgba(0, 0, 0, 0.35);
+            transform: perspective(900px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
+            transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+            will-change: transform;
         }
         .card-header { margin-bottom: 24px; }
         .card-title { font-size: 20px; font-weight: 600; margin-bottom: 8px; }
@@ -82,36 +113,48 @@
             width: 100%; padding: 14px 16px;
             background: var(--bg-tertiary); border: 1px solid var(--border-color);
             border-radius: 10px; color: var(--text-primary); font-size: 16px;
-            transition: all 0.2s; min-height: 50px;
+            transition: border-color 0.25s, background 0.25s, box-shadow 0.25s; min-height: 50px;
         }
+        /* 输入时不额外发光，聚焦与离开同一样式 */
         .form-input:focus {
-            outline: none; border-color: var(--accent-cyan);
-            box-shadow: 0 0 0 3px rgba(0, 217, 255, 0.1);
+            outline: none;
+            border-color: var(--border-color);
+            box-shadow: none;
+        }
+        /* 仅在未输入时鼠标悬停给一点美化 */
+        .form-input:hover:not(:focus) {
+            border-color: var(--accent-border);
+            background: rgba(35, 42, 59, 0.9);
+            box-shadow: 0 0 0 3px var(--accent-soft);
         }
         .form-input::placeholder { color: var(--text-secondary); }
         .btn {
             width: 100%; padding: 14px; border: none; border-radius: 10px;
             cursor: pointer; font-size: 16px; font-weight: 600;
-            transition: all 0.2s; min-height: 50px;
+            transition: background 0.2s; min-height: 50px;
         }
         .btn-primary {
             background: var(--gradient-primary); color: #fff;
-            box-shadow: 0 4px 16px rgba(0, 217, 255, 0.3);
+            box-shadow: 0 4px 16px var(--accent-glow);
         }
-        .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(0, 217, 255, 0.4); }
-        .btn-primary:active { transform: translateY(0); }
+        .btn-primary:hover { background: var(--accent-hover); }
+        .btn-primary:active { background: var(--accent-hover); }
+        .btn:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 3px;
+        }
         .alert {
             padding: 12px 14px; border-radius: 8px; margin-bottom: 16px;
             font-size: 14px;
         }
         .alert-error {
-            background: rgba(255, 71, 87, 0.1);
-            border: 1px solid rgba(255, 71, 87, 0.3);
+            background: var(--accent-red-soft);
+            border: 1px solid var(--accent-red-border);
             color: var(--accent-red);
         }
         .alert-success {
-            background: rgba(0, 255, 157, 0.1);
-            border: 1px solid rgba(0, 255, 157, 0.3);
+            background: var(--accent-green-soft);
+            border: 1px solid var(--accent-green-border);
             color: var(--accent-green);
         }
         .loading {
@@ -121,15 +164,12 @@
             animation: spin 0.8s linear infinite;
         }
         @keyframes spin { to { transform: rotate(360deg); } }
-        .footer {
-            text-align: center; margin-top: 20px;
-            font-size: 12px; color: var(--text-secondary);
-        }
         .password-hint { font-size: 12px; color: var(--text-secondary); margin-top: 6px; }
 
         @media (max-width: 480px) {
             .card { padding: 24px 20px; }
-            .logo-icon { width: 56px; height: 56px; font-size: 28px; }
+            .logo-icon { width: 56px; height: 56px; }
+            .logo-icon-img { width: 56px; height: 56px; }
             .logo-title { font-size: 20px; }
             .card-title { font-size: 18px; }
         }
@@ -146,7 +186,7 @@
         <div class="card">
             <div class="card-header">
                 <div class="card-title" id="card-title">欢迎使用</div>
-                <div class="card-desc" id="card-desc">请输入密码登录管理控制台</div>
+                <div class="card-desc" id="card-desc">输入密码继续</div>
             </div>
 
             <div id="alert-area"></div>
@@ -154,7 +194,7 @@
             <form id="auth-form" onsubmit="handleSubmit(event)">
                 <div class="form-group">
                     <label class="form-label" id="password-label">密码</label>
-                    <input type="password" id="password" class="form-input" placeholder="请输入密码" autocomplete="off" required>
+                    <input type="password" id="password" class="form-input" placeholder="请输入密码" autocomplete="current-password" required>
                     <div class="password-hint" id="password-hint">密码至少需要4个字符</div>
                 </div>
 
@@ -164,11 +204,59 @@
                 </button>
             </form>
         </div>
-
-        <div class="footer">ichikaBot Management Console</div>
     </div>
 
     <script>
+        // 背景光斑跟随鼠标：主光斑跟随，副光斑反向呼应，网格显现范围同步
+        (() => {
+            const root = document.documentElement.style;
+            const target = { x1: 32, y1: 32, x2: 70, y2: 66 };
+            const current = { ...target };
+            window.addEventListener('mousemove', (e) => {
+                const x = (e.clientX / window.innerWidth) * 100;
+                const y = (e.clientY / window.innerHeight) * 100;
+                target.x1 = x;  target.y1 = y;
+                target.x2 = 100 - x;  target.y2 = 100 - y;
+            }, { passive: true });
+            function tick() {
+                for (const k in target) current[k] += (target[k] - current[k]) * 0.07;
+                root.setProperty('--mx', current.x1 + '%');
+                root.setProperty('--my', current.y1 + '%');
+                root.setProperty('--mx2', current.x2 + '%');
+                root.setProperty('--my2', current.y2 + '%');
+                requestAnimationFrame(tick);
+            }
+            tick();
+        })();
+
+        // 卡片随鼠标倾斜：鼠标所在一侧抬起，移出后回正
+        (() => {
+            const card = document.querySelector('.card');
+            const max = 5;
+            let rect = null;
+            card.addEventListener('mouseenter', () => {
+                rect = card.getBoundingClientRect();
+                card.style.transitionDuration = '0.28s';
+            });
+            card.addEventListener('mousemove', (e) => {
+                if (!rect) rect = card.getBoundingClientRect();
+                const nx = (e.clientX - rect.left) / rect.width * 2 - 1;
+                const ny = (e.clientY - rect.top) / rect.height * 2 - 1;
+                card.style.setProperty('--tilt-x', (ny * max).toFixed(2) + 'deg');
+                card.style.setProperty('--tilt-y', (-nx * max).toFixed(2) + 'deg');
+                card.style.setProperty('--gx', ((nx + 1) * 50).toFixed(1) + '%');
+                card.style.setProperty('--gy', ((ny + 1) * 50).toFixed(1) + '%');
+            });
+            card.addEventListener('mouseleave', () => {
+                rect = null;
+                card.style.transitionDuration = '0.75s';
+                card.style.setProperty('--tilt-x', '0deg');
+                card.style.setProperty('--tilt-y', '0deg');
+                card.style.setProperty('--gx', '50%');
+                card.style.setProperty('--gy', '50%');
+            });
+        })();
+
         let isSetupMode = false;
 
         async function checkAuthStatus() {
@@ -195,19 +283,22 @@
             const label = document.getElementById('password-label');
             const hint = document.getElementById('password-hint');
             const btnText = document.getElementById('btn-text');
+            const passwordInput = document.getElementById('password');
 
             if (isSetupMode) {
                 title.textContent = '设置初始密码';
-                desc.textContent = '首次使用，请设置管理密码';
+                desc.textContent = '首次使用请先设置管理密码';
                 label.textContent = '设置密码';
-                hint.textContent = '设置后请牢记，密码不会被存储在服务器之外';
+                hint.textContent = '请牢记密码';
                 btnText.textContent = '设置密码';
+                passwordInput.autocomplete = 'new-password';
             } else {
                 title.textContent = '欢迎回来';
-                desc.textContent = '请输入密码登录管理控制台';
+                desc.textContent = '输入密码继续';
                 label.textContent = '密码';
                 hint.textContent = '密码至少需要4个字符';
                 btnText.textContent = '登录';
+                passwordInput.autocomplete = 'current-password';
             }
         }
 
