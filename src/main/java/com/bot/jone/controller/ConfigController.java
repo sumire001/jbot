@@ -110,9 +110,6 @@ public class ConfigController {
         // 画廊配置
         Map<String, Object> gallery = new HashMap<>();
         gallery.put("enabled", galleryConfig.isEnabled());
-        gallery.put("apiUrl", galleryConfig.getApiUrl());
-        gallery.put("apiUser", galleryConfig.getApiUser());
-        gallery.put("apiKey", galleryConfig.getApiKey());
         gallery.put("cols", galleryConfig.getCols());
         gallery.put("rows", galleryConfig.getRows());
         gallery.put("width", galleryConfig.getWidth());
@@ -335,15 +332,11 @@ public class ConfigController {
     }
 
     /**
-     * 更新画廊配置
-     * @param apiUrl / apiUser / apiKey 留空则不修改（避免误清空）
+     * 更新画廊配置（渲染复用 B30 本地 Chromium，无 hcti API 相关参数）
      */
     @PostMapping("/gallery")
     public Map<String, Object> updateGallery(
             @RequestParam boolean enabled,
-            @RequestParam(required = false) String apiUrl,
-            @RequestParam(required = false) String apiUser,
-            @RequestParam(required = false) String apiKey,
             @RequestParam int cols,
             @RequestParam int rows,
             @RequestParam int width,
@@ -376,7 +369,7 @@ public class ConfigController {
                 result.put("message", "缩略尺寸必须在0-2000之间");
                 return result;
             }
-            hotReloadManager.updateGalleryConfig(enabled, apiUrl, apiUser, apiKey, cols, rows, width, scale, thumbDim);
+            hotReloadManager.updateGalleryConfig(enabled, cols, rows, width, scale, thumbDim);
             result.put("success", true);
             result.put("message", "画廊配置已更新并持久化");
         } catch (Exception e) {

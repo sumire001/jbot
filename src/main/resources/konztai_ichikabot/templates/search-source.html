@@ -2,13 +2,15 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="shortcut icon" type="image/png" href="/favicon.png?v=1">
     <title>搜索源管理 - ichikaBot</title>
-    <link rel="stylesheet" href="/css/theme.css?v=20260816">
-    <link rel="stylesheet" href="/css/config.css?v=20260816">
+    <link rel="stylesheet" href="/css/theme.css?v=20261124a">
+    <link rel="stylesheet" href="/css/config.css?v=20261031f">
     <!-- Lucide 矢量图标库（defer：并行加载，不阻塞页面渲染） -->
-    <script src="https://unpkg.com/lucide@latest" defer></script>
+    <script src="/js/lucide.min.js?v=20261031g" defer></script>
+    <script src="/js/app.js?v=20261124a"></script>
+    <script src="/js/theme.js?v=20261031"></script>
 </head>
 <body>
     <aside class="sidebar" id="sidebar">
@@ -32,9 +34,9 @@
                 <i data-lucide="layout-dashboard" class="nav-icon"></i>
                 <span>概览 Dashboard</span>
             </a>
-            <a href="/monitor-page" class="nav-item">
-                <i data-lucide="activity" class="nav-icon"></i>
-                <span>实时监控 Monitor</span>
+            <a href="/logs-page" class="nav-item">
+                <i data-lucide="scroll-text" class="nav-icon"></i>
+                <span>运行日志 Logs</span>
             </a>
 
             <div class="nav-group-title">核心配置</div>
@@ -91,7 +93,7 @@
             <div class="page-header">
                 <div>
                     <h1 class="page-title">搜索源管理</h1>
-                    <p class="page-subtitle">网页搜索后端切换（必应 / DuckDuckGo / 百度）</p>
+                    <p class="page-subtitle">搜索后端与百科工具配置</p>
                 </div>
             </div>
 
@@ -104,32 +106,43 @@
                     <div class="form-group">
                         <label class="form-label">搜索后端</label>
                         <select id="search-engine" class="form-input">
-                            <option value="bing">必应（全球版，配合代理出国际结果）</option>
-                            <option value="duckduckgo">DuckDuckGo（国际，需代理，偶发限流）</option>
-                            <option value="baidu">百度（国内，反爬较严）</option>
+                            <option value="bing">必应 全球版</option>
+                            <option value="duckduckgo">DuckDuckGo 国际版</option>
+                            <option value="baidu">百度 国内版</option>
                         </select>
-                        <div class="form-hint">代理关闭时，需代理的后端（DuckDuckGo）会自动回退到必应（国内可达）；切换立即生效，无需重启。</div>
+                        <div class="form-hint">代理关闭时 DuckDuckGo 自动回退到必应 立即生效</div>
                     </div>
                     <button class="btn btn-primary" onclick="updateSearchEngine()">保存配置</button>
                 </div>
             </div>
+
+            <!-- 百度百科（AI 工具 baidu_baike 的配置） -->
+            <div class="config-panel">
+                <div class="config-panel-header">
+                    <h2 class="config-panel-title">百度百科 <span class="badge">可热更新</span></h2>
+                </div>
+                <div class="config-panel-body">
+                    <div class="form-group">
+                        <label class="form-label">启用百度百科工具</label>
+                        <label class="switch"><input type="checkbox" id="baike-enabled"><span class="slider"></span></label>
+                        <div class="form-hint">开启后 AI 可查询词条释义与概述</div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">百度 API Key</label>
+                        <input type="password" id="baike-api-key" class="form-input" placeholder="留空则不修改">
+                        <div class="form-hint" id="baike-key-status">正在读取…</div>
+                        <div class="form-hint">AppBuilder API Key 留空不修改 未配置时读取环境变量 BAIDU_API_KEY</div>
+                    </div>
+                    <button class="btn btn-primary" onclick="updateBaikeConfig()">保存配置</button>
+                </div>
+            </div>
         </div>
-    </main>
+        <script>
+    (function () {
+        var _timers = [];
+        var _origSetInterval = window.setInterval;
+        function setInterval(fn, ms) { var id = _origSetInterval(fn, ms); _timers.push(id); return id; }
 
-    <nav class="bottom-nav">
-        <div class="bottom-nav-items">
-            <a href="/" class="bottom-nav-item"><i data-lucide="layout-dashboard" class="nav-icon"></i><span>概览</span></a>
-            <a href="/monitor-page" class="bottom-nav-item"><i data-lucide="activity" class="nav-icon"></i><span>监控</span></a>
-            <a href="/memes-page" class="bottom-nav-item"><i data-lucide="image" class="nav-icon"></i><span>表情</span></a>
-            <a href="/batch-upload-page" class="bottom-nav-item"><i data-lucide="upload" class="nav-icon"></i><span>上传</span></a>
-            <a href="/general-settings-page" class="bottom-nav-item"><i data-lucide="settings" class="nav-icon"></i><span>设置</span></a>
-        </div>
-    </nav>
-
-    <div class="toast-container" id="toast-container"></div>
-
-    <script src="/js/theme.js"></script>
-    <script>
         function showToast(msg, type='info') {
             const c = document.getElementById('toast-container');
             const t = document.createElement('div');
@@ -192,9 +205,68 @@
             } catch (e) { console.error(e); }
         }
 
+        async function loadBaikeConfig() {
+            try {
+                const res = await fetch('/api/config/all');
+                const json = await res.json();
+                if (!json.success || !json.baike) return;
+                document.getElementById('baike-enabled').checked = json.baike.enabled;
+                const statusEl = document.getElementById('baike-key-status');
+                if (json.baike.source === 'config') {
+                    statusEl.textContent = 'Key 已配置 配置文件';
+                } else if (json.baike.source === 'env') {
+                    statusEl.textContent = 'Key 已配置 环境变量';
+                } else {
+                    statusEl.textContent = 'Key 未配置 百科不可用';
+                }
+                const keyInput = document.getElementById('baike-api-key');
+                keyInput.value = '';
+                keyInput.placeholder = json.baike.configured ? '留空则不修改' : '请输入 AppBuilder API Key';
+            } catch (e) { console.error(e); }
+        }
+
+        async function updateBaikeConfig() {
+            const params = new URLSearchParams();
+            params.append('enabled', document.getElementById('baike-enabled').checked);
+            const keyInput = document.getElementById('baike-api-key');
+            if (keyInput.value.trim()) params.append('apiKey', keyInput.value.trim());
+            try {
+                const res = await fetch('/api/config/baike?' + params.toString(), { method: 'POST' });
+                const json = await res.json();
+                if (json.success) {
+                    showToast(json.message, 'success');
+                    keyInput.value = '';
+                    loadBaikeConfig();
+                } else {
+                    showToast('更新失败: ' + json.message, 'error');
+                }
+            } catch (e) { showToast('请求失败: ' + e.message, 'error'); }
+        }
+
         checkAuth();
         loadSearchEngine();
+        loadBaikeConfig();
         updateGeneralThemeUI();
+    
+        if (typeof updateBaikeConfig !== 'undefined') window.updateBaikeConfig = updateBaikeConfig;
+        if (typeof updateSearchEngine !== 'undefined') window.updateSearchEngine = updateSearchEngine;
+        window.JOnePage = { destroy: function () { _timers.forEach(function (id) { clearInterval(id); }); _timers = []; } };
+    })();
     </script>
+</main>
+
+    <nav class="bottom-nav">
+        <div class="bottom-nav-items">
+            <a href="/" class="bottom-nav-item"><i data-lucide="layout-dashboard" class="nav-icon"></i><span>概览</span></a>
+            <a href="/logs-page" class="bottom-nav-item"><i data-lucide="scroll-text" class="nav-icon"></i><span>日志</span></a>
+            <a href="/memes-page" class="bottom-nav-item"><i data-lucide="image" class="nav-icon"></i><span>表情</span></a>
+            <a href="/batch-upload-page" class="bottom-nav-item"><i data-lucide="upload" class="nav-icon"></i><span>上传</span></a>
+            <a href="/general-settings-page" class="bottom-nav-item"><i data-lucide="settings" class="nav-icon"></i><span>设置</span></a>
+        </div>
+    </nav>
+
+    <div class="toast-container" id="toast-container"></div>
+
+    
 </body>
 </html>

@@ -2,13 +2,14 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="shortcut icon" type="image/png" href="/favicon.png?v=1">
     <title>ichikaBot 控制台</title>
-    <link rel="stylesheet" href="/css/theme.css?v=20260815">
+    <link rel="stylesheet" href="/css/theme.css?v=20261124a">
     <!-- Lucide 矢量图标库（defer：并行加载，不阻塞页面渲染） -->
-    <script src="https://unpkg.com/lucide@latest" defer></script>
-    <style>
+    <script src="/js/lucide.min.js?v=20261031g" defer></script>
+    <script src="/js/app.js?v=20261124a"></script>
+    <style id="page-style">
         .overview-header {
             display: flex;
             justify-content: space-between;
@@ -33,11 +34,110 @@
             gap: 8px;
         }
 
-        .dashboard-grid {
+        /* ===== 运行概览盒：环形占比 + 指标 ===== */
+        .overview-box {
             display: grid;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 20px;
+            grid-template-columns: auto 1fr;
+            align-items: center;
+            gap: 36px;
+            padding: 28px 32px;
             margin-bottom: 24px;
+            border: 1px solid var(--border-light);
+            border-radius: var(--radius-lg);
+            background: var(--bg-card);
+        }
+        .mem-ring {
+            position: relative;
+            width: 132px;
+            height: 132px;
+            flex-shrink: 0;
+        }
+        .mem-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+        .mem-ring .track { fill: none; stroke: var(--border-color); stroke-width: 10; }
+        .mem-ring .bar {
+            fill: none; stroke: var(--accent); stroke-width: 10; stroke-linecap: round;
+            transition: stroke-dashoffset 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .mem-ring-center {
+            position: absolute; inset: 0;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+        }
+        .mem-ring-pct { font-size: 26px; font-weight: 800; color: var(--text-primary); line-height: 1; font-variant-numeric: tabular-nums; }
+        .mem-ring-cap { font-size: 11px; color: var(--text-muted); margin-top: 5px; letter-spacing: 0.04em; }
+
+        .mem-metrics {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 28px;
+        }
+        .metric { min-width: 0; }
+        .metric-label {
+            display: flex; align-items: center; gap: 7px;
+            font-size: 12px; color: var(--text-secondary); margin-bottom: 9px;
+        }
+        .metric-label i { width: 15px; height: 15px; color: var(--accent); }
+        .metric-value {
+            font-size: 25px; font-weight: 750; color: var(--text-primary);
+            letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap;
+        }
+        .metric-value .unit { font-size: 13px; font-weight: 500; color: var(--text-muted); margin-left: 3px; }
+
+        /* ===== Bot 连接盒 ===== */
+        .bot-box {
+            display: flex; align-items: center; gap: 22px;
+            padding: 22px 30px; margin-bottom: 24px;
+            border: 1px solid var(--border-light); border-radius: var(--radius-lg);
+            background: var(--bg-card);
+            position: relative; overflow: hidden;
+        }
+        .bot-box::before {
+            content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+            background: var(--accent-green); opacity: 0; transition: opacity 0.3s;
+        }
+        .bot-box.online::before { opacity: 1; }
+        .bot-pulse {
+            position: relative; width: 52px; height: 52px; flex-shrink: 0;
+            display: flex; align-items: center; justify-content: center;
+            border-radius: 50%; background: var(--bg-tertiary);
+            color: var(--text-muted); transition: background 0.3s, color 0.3s;
+        }
+        .bot-box.online .bot-pulse { background: var(--accent-green-soft); color: var(--accent-green); }
+        .bot-pulse i { width: 24px; height: 24px; }
+        .bot-pulse::after {
+            content: ''; position: absolute; inset: 0; border-radius: 50%;
+            border: 2px solid var(--accent-green); opacity: 0;
+        }
+        .bot-box.online .bot-pulse::after { animation: bot-ring 2.4s ease-out infinite; }
+        @keyframes bot-ring {
+            0% { transform: scale(1); opacity: 0.55; }
+            100% { transform: scale(1.55); opacity: 0; }
+        }
+        .bot-info { min-width: 0; flex: 1; }
+        .bot-title { font-size: 15px; font-weight: 700; color: var(--text-primary); }
+        .bot-desc { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+        .bot-state {
+            display: inline-flex; align-items: center; gap: 6px;
+            font-size: 12px; font-weight: 600; padding: 4px 11px; border-radius: 999px;
+            color: var(--text-muted); background: var(--bg-tertiary); margin-top: 9px;
+        }
+        .bot-state .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+        .bot-box.online .bot-state {
+            color: var(--accent-green); background: var(--accent-green-soft);
+            border: 1px solid var(--accent-green-border);
+        }
+        .bot-count { text-align: right; flex-shrink: 0; }
+        .bot-count-num { font-size: 38px; font-weight: 800; line-height: 1; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+        .bot-box.online .bot-count-num { color: var(--accent-green); }
+        .bot-count-unit { font-size: 12px; color: var(--text-muted); margin-top: 6px; }
+
+        @media (max-width: 900px) {
+            .overview-box { grid-template-columns: 1fr; gap: 24px; justify-items: center; text-align: center; }
+            .mem-metrics { width: 100%; gap: 14px; }
+            .bot-box { gap: 14px; padding: 18px 20px; }
+        }
+        @media (max-width: 560px) {
+            .mem-metrics { grid-template-columns: 1fr 1fr; row-gap: 20px; }
+            .mem-metrics .metric:last-child { grid-column: 1 / -1; }
         }
 
         .stat-card {
@@ -52,7 +152,6 @@
         }
 
         .stat-card:hover {
-            transform: translateY(-2px);
             box-shadow: var(--shadow-glow);
         }
 
@@ -182,7 +281,7 @@
 
         .toast.success { border-left: 4px solid var(--accent-green); }
         .toast.error { border-left: 4px solid var(--accent-red); }
-        .toast.info { border-left: 4px solid var(--accent-cyan); }
+        .toast.info { border-left: 4px solid var(--accent); }
 
         @media (max-width: 1200px) {
             .dashboard-grid { grid-template-columns: repeat(2, 1fr); }
@@ -226,9 +325,9 @@
                 <i data-lucide="layout-dashboard" class="nav-icon"></i>
                 <span>概览 Dashboard</span>
             </a>
-            <a href="/monitor-page" class="nav-item">
-                <i data-lucide="activity" class="nav-icon"></i>
-                <span>实时监控 Monitor</span>
+            <a href="/logs-page" class="nav-item">
+                <i data-lucide="scroll-text" class="nav-icon"></i>
+                <span>运行日志 Logs</span>
             </a>
 
             <div class="nav-group-title">核心配置</div>
@@ -288,31 +387,48 @@
                     <p class="page-subtitle">系统运行状态和资源监控</p>
                 </div>
                 <div class="header-actions">
-                    <button class="btn btn-secondary btn-sm" onclick="triggerGC()"><i data-lucide="trash-2"></i> 触发 GC</button>
                     <button class="btn btn-secondary btn-sm" onclick="handleLogout()"><i data-lucide="log-out"></i> 登出</button>
                 </div>
             </div>
 
-            <div class="dashboard-grid">
-                <div class="stat-card">
-                    <i data-lucide="database" class="stat-icon"></i>
-                    <span class="stat-label">堆内存使用</span>
-                    <span class="stat-value" id="heap-used">-- <span class="stat-unit">MB</span></span>
+            <div class="overview-box">
+                <div class="mem-ring">
+                    <svg viewBox="0 0 120 120" aria-hidden="true">
+                        <circle class="track" cx="60" cy="60" r="52"></circle>
+                        <circle class="bar" id="mem-bar" cx="60" cy="60" r="52"
+                                stroke-dasharray="326.73" stroke-dashoffset="326.73"></circle>
+                    </svg>
+                    <div class="mem-ring-center">
+                        <span class="mem-ring-pct" id="mem-pct">--%</span>
+                        <span class="mem-ring-cap">应用占用</span>
+                    </div>
                 </div>
-                <div class="stat-card">
-                    <i data-lucide="bar-chart-3" class="stat-icon"></i>
-                    <span class="stat-label">最大堆内存</span>
-                    <span class="stat-value" id="heap-max">-- <span class="stat-unit">MB</span></span>
+                <div class="mem-metrics">
+                    <div class="metric">
+                        <div class="metric-label"><i data-lucide="memory-stick"></i>物理内存</div>
+                        <div class="metric-value" id="phys-mem">--<span class="unit">MB</span></div>
+                    </div>
+                    <div class="metric">
+                        <div class="metric-label"><i data-lucide="cpu"></i>应用占用</div>
+                        <div class="metric-value" id="app-mem">--<span class="unit">MB</span></div>
+                    </div>
+                    <div class="metric">
+                        <div class="metric-label"><i data-lucide="clock"></i>运行时间</div>
+                        <div class="metric-value" id="uptime" style="font-size:21px">--:--:--</div>
+                    </div>
                 </div>
-                <div class="stat-card">
-                    <i data-lucide="monitor" class="stat-icon"></i>
-                    <span class="stat-label">JVM 总内存</span>
-                    <span class="stat-value" id="jvm-total">-- <span class="stat-unit">MB</span></span>
+            </div>
+
+            <div class="bot-box" id="bot-box">
+                <div class="bot-pulse"><i data-lucide="radio"></i></div>
+                <div class="bot-info">
+                    <div class="bot-title">Bot 连接</div>
+                    <div class="bot-desc">OneBot WebSocket · 反向连接</div>
+                    <div class="bot-state" id="bot-state"><span class="dot"></span><span id="bot-state-text">检测中</span></div>
                 </div>
-                <div class="stat-card">
-                    <i data-lucide="clock" class="stat-icon"></i>
-                    <span class="stat-label">运行时间</span>
-                    <span class="stat-value" id="uptime">--</span>
+                <div class="bot-count">
+                    <div class="bot-count-num" id="bot-count">--</div>
+                    <div class="bot-count-unit">活跃连接</div>
                 </div>
             </div>
 
@@ -322,9 +438,9 @@
                 </div>
                 <div class="panel-body">
                     <div class="quick-links">
-                        <a href="/monitor-page" class="quick-link">
-                            <i data-lucide="activity" class="quick-link-icon"></i>
-                            <span class="quick-link-text">实时监控</span>
+                        <a href="/logs-page" class="quick-link">
+                            <i data-lucide="scroll-text" class="quick-link-icon"></i>
+                            <span class="quick-link-text">运行日志</span>
                         </a>
                         <a href="/command-page" class="quick-link">
                             <i data-lucide="terminal" class="quick-link-icon"></i>
@@ -351,51 +467,62 @@
                 </div>
             </div>
         </div>
-    </main>
-
-    <nav class="bottom-nav">
-        <div class="bottom-nav-items">
-            <a href="/" class="bottom-nav-item active"><i data-lucide="layout-dashboard" class="nav-icon"></i><span>概览</span></a>
-            <a href="/monitor-page" class="bottom-nav-item"><i data-lucide="activity" class="nav-icon"></i><span>监控</span></a>
-            <a href="/memes-page" class="bottom-nav-item"><i data-lucide="image" class="nav-icon"></i><span>表情</span></a>
-            <a href="/batch-upload-page" class="bottom-nav-item"><i data-lucide="upload" class="nav-icon"></i><span>上传</span></a>
-            <a href="/general-settings-page" class="bottom-nav-item"><i data-lucide="settings" class="nav-icon"></i><span>设置</span></a>
-        </div>
-    </nav>
-
-    <div class="toast-container" id="toast-container"></div>
-
-    <script src="/js/theme.js"></script>
     <script>
-        function showToast(msg, type='info') {
-            const c = document.getElementById('toast-container');
-            const t = document.createElement('div');
-            t.className = 'toast ' + type;
-            t.textContent = msg;
-            c.appendChild(t);
-            setTimeout(() => t.remove(), 3000);
+    (function () {
+        var _timers = [];
+        var bootTime = 0;
+
+        const RING_CIRCUMFERENCE = 2 * Math.PI * 52;
+
+        function fmtMem(mb) {
+            if (mb == null) return '--';
+            if (mb >= 1024) return (mb / 1024).toFixed(2) + '<span class="unit">GB</span>';
+            return Math.round(mb) + '<span class="unit">MB</span>';
         }
 
         async function loadDashboard() {
             try {
-                const res = await fetch('/monitor/memory');
+                const res = await fetch('/monitor/system-memory');
                 const json = await res.json();
-                if (json.success) {
+                if (json.success && json.data) {
                     const d = json.data;
-                    document.getElementById('heap-used').innerHTML = d.heapUsedMB + ' <span class="stat-unit">MB</span>';
-                    document.getElementById('heap-max').innerHTML = d.heapMaxMB + ' <span class="stat-unit">MB</span>';
-                    document.getElementById('jvm-total').innerHTML = d.jvmTotalMB + ' <span class="stat-unit">MB</span>';
+                    document.getElementById('phys-mem').innerHTML = fmtMem(d.physicalTotalMB);
+                    document.getElementById('app-mem').innerHTML = fmtMem(d.appUsedMB);
+                    const pct = Math.max(0, Math.min(100, d.percent || 0));
+                    document.getElementById('mem-pct').textContent =
+                        (pct > 0 && pct < 1 ? pct.toFixed(1) : pct.toFixed(0)) + '%';
+                    const bar = document.getElementById('mem-bar');
+                    const visualPct = Math.max(pct, 2); // 占比极小时保留一小段弧，避免环看起来是空的
+                    bar.style.strokeDashoffset = String(RING_CIRCUMFERENCE * (1 - visualPct / 100));
+                    // 占用偏高时环色转橙红，作为无文字的视觉预警
+                    bar.style.stroke = pct >= 80 ? 'var(--accent-orange)' : 'var(--accent)';
                 }
             } catch (e) { console.error(e); }
         }
 
-        let bootTime = 0;
+        async function loadBotConnections() {
+            try {
+                const res = await fetch('/monitor/bot-connections');
+                const json = await res.json();
+                if (!json.success || !json.data) return;
+                const d = json.data;
+                const box = document.getElementById('bot-box');
+                const active = d.active || 0;
+                box.classList.toggle('online', !!d.online);
+                document.getElementById('bot-count').textContent = active;
+                document.getElementById('bot-state-text').textContent =
+                    d.online ? '连接正常' : '未连接';
+            } catch (e) { console.error(e); }
+        }
 
         function formatUptime(ms) {
-            const s = Math.floor(ms / 1000) % 60;
-            const m = Math.floor(ms / 60000) % 60;
-            const h = Math.floor(ms / 3600000);
-            return `${h}小时${m}分${s}秒`;
+            if (!ms || ms < 0) return '--:--:--';
+            const total = Math.floor(ms / 1000);
+            const s = total % 60;
+            const m = Math.floor(total / 60) % 60;
+            const h = Math.floor(total / 3600);
+            const pad = n => String(n).padStart(2, '0');
+            return `${pad(h)}:${pad(m)}:${pad(s)}`;
         }
 
         function updateUptime() {
@@ -416,52 +543,46 @@
                         <div class="info-item"><span class="info-label">Java 版本</span><span class="info-value">${json.jvm?.javaVersion || '--'}</span></div>
                         <div class="info-item"><span class="info-label">JVM 厂商</span><span class="info-value">${json.jvm?.javaVendor || '--'}</span></div>
                         <div class="info-item"><span class="info-label">操作系统</span><span class="info-value">${json.jvm?.osName || '--'}</span></div>
-                        <div class="info-item"><span class="info-label">运行时间</span><span class="info-value" id="uptime">${json.uptime?.formatted || '--'}</span></div>
                     `;
                     document.getElementById('system-info').innerHTML = infoHtml;
                 }
             } catch (e) { console.error(e); }
         }
 
-        async function triggerGC() {
-            if (!confirm('确定要触发GC吗？')) return;
-            try {
-                showToast('正在触发GC...', 'info');
-                const res = await fetch('/monitor/gc', { method: 'POST' });
-                const json = await res.json();
-                if (json.success) {
-                    showToast('GC完成: ' + json.currentMemory.heapUsedMB + 'MB', 'success');
-                    loadDashboard();
-                } else {
-                    showToast('GC失败', 'error');
-                }
-            } catch (e) {
-                showToast('请求失败: ' + e.message, 'error');
-            }
+        function init() {
+            checkAuth();
+            loadDashboard();
+            loadBotConnections();
+            loadJvmInfo();
+            _timers.push(setInterval(loadDashboard, 5000));
+            _timers.push(setInterval(loadBotConnections, 5000));
+            _timers.push(setInterval(updateUptime, 1000));
         }
 
-        async function handleLogout() {
-            try {
-                const res = await fetch('/api/auth/logout', { method: 'POST' });
-                if (res.ok) window.location.href = '/login';
-            } catch (e) {
-                window.location.href = '/login';
-            }
+        function destroy() {
+            _timers.forEach(clearInterval);
+            _timers = [];
         }
 
-        async function checkAuth() {
-            try {
-                const res = await fetch('/api/auth/status');
-                const json = await res.json();
-                if (!json.authenticated) window.location.href = '/login';
-            } catch (e) {}
-        }
-
-        checkAuth();
-        loadDashboard();
-        loadJvmInfo();
-        setInterval(loadDashboard, 5000);
-        setInterval(updateUptime, 1000);
+        window.JOnePage = { init: init, destroy: destroy };
+        init();
+    })();
     </script>
+    </main>
+
+    <nav class="bottom-nav">
+        <div class="bottom-nav-items">
+            <a href="/" class="bottom-nav-item active"><i data-lucide="layout-dashboard" class="nav-icon"></i><span>概览</span></a>
+            <a href="/logs-page" class="bottom-nav-item"><i data-lucide="scroll-text" class="nav-icon"></i><span>日志</span></a>
+            <a href="/memes-page" class="bottom-nav-item"><i data-lucide="image" class="nav-icon"></i><span>表情</span></a>
+            <a href="/batch-upload-page" class="bottom-nav-item"><i data-lucide="upload" class="nav-icon"></i><span>上传</span></a>
+            <a href="/general-settings-page" class="bottom-nav-item"><i data-lucide="settings" class="nav-icon"></i><span>设置</span></a>
+        </div>
+    </nav>
+
+    <div class="toast-container" id="toast-container"></div>
+
+    <script src="/js/theme.js?v=20261031"></script>
+
 </body>
 </html>

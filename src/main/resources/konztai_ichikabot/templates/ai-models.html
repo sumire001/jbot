@@ -2,13 +2,15 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="shortcut icon" type="image/png" href="/favicon.png?v=1">
     <title>AI 模型配置 - ichikaBot</title>
-    <link rel="stylesheet" href="/css/theme.css?v=20260816">
-    <link rel="stylesheet" href="/css/config.css?v=20260816">
+    <link rel="stylesheet" href="/css/theme.css?v=20261124a">
+    <link rel="stylesheet" href="/css/config.css?v=20261031f">
     <!-- Lucide 矢量图标库（defer：并行加载，不阻塞页面渲染） -->
-    <script src="https://unpkg.com/lucide@latest" defer></script>
+    <script src="/js/lucide.min.js?v=20261031g" defer></script>
+    <script src="/js/app.js?v=20261124a"></script>
+    <script src="/js/theme.js?v=20261031"></script>
 </head>
 <body>
     <aside class="sidebar" id="sidebar">
@@ -32,9 +34,9 @@
                 <i data-lucide="layout-dashboard" class="nav-icon"></i>
                 <span>概览 Dashboard</span>
             </a>
-            <a href="/monitor-page" class="nav-item">
-                <i data-lucide="activity" class="nav-icon"></i>
-                <span>实时监控 Monitor</span>
+            <a href="/logs-page" class="nav-item">
+                <i data-lucide="scroll-text" class="nav-icon"></i>
+                <span>运行日志 Logs</span>
             </a>
 
             <div class="nav-group-title">核心配置</div>
@@ -138,25 +140,24 @@
                         <div class="form-group">
                             <label class="form-label">历史对话轮数</label>
                             <input type="number" id="ai-history" class="form-input" min="1" max="50" value="10">
-                            <div class="form-hint">短期记忆保留的对话轮数，每轮含用户+AI两条消息</div>
+                            <div class="form-hint">保留的对话轮数</div>
                         </div>
                     </div>
                     <button class="btn btn-primary" onclick="updateAi()">保存配置</button>
                 </div>
             </div>
 
-            <!-- 模型管理（嵌入/重排） -->
+            <!-- 嵌入与重排模型 -->
             <div class="config-panel">
                 <div class="config-panel-header">
-                    <h2 class="config-panel-title">模型管理（嵌入/重排） <span class="badge">本地优先</span></h2>
+                    <h2 class="config-panel-title">嵌入与重排模型 <span class="badge">本地优先</span></h2>
                     <button class="btn btn-secondary btn-sm" type="button" onclick="loadModels()" style="width:auto;">刷新状态</button>
                 </div>
                 <div class="config-panel-body">
                     <div class="form-hint" style="margin-bottom:12px;">
-                        本地优先：启动时若 <code>data/models/&lt;key&gt;/</code> 下权重文件齐全则直接就绪；
-                        缺失且未开启自动下载时仅标记为「缺失」（不影响 bot 启动）。可在面板手动触发下载，
-                        或在 <code>bot.models</code> 开启全局/单模型自动下载。权重较大（bge-m3 ≈ 2.3GB），
-                        建议先把本地已有权重放进对应目录。
+                        权重放入 <code>data/models/&lt;key&gt;/</code> 即可就绪
+                        缺失时可手动下载 或在 <code>bot.models</code> 开启自动下载
+                        大文件建议先本地放入
                     </div>
                     <div id="model-list"></div>
                     <h3 style="margin:18px 0 8px;font-size:14px;color:var(--text-secondary);">可下载模型目录</h3>
@@ -164,22 +165,12 @@
                 </div>
             </div>
         </div>
-    </main>
+        <script>
+    (function () {
+        var _timers = [];
+        var _origSetInterval = window.setInterval;
+        function setInterval(fn, ms) { var id = _origSetInterval(fn, ms); _timers.push(id); return id; }
 
-    <nav class="bottom-nav">
-        <div class="bottom-nav-items">
-            <a href="/" class="bottom-nav-item"><i data-lucide="layout-dashboard" class="nav-icon"></i><span>概览</span></a>
-            <a href="/monitor-page" class="bottom-nav-item"><i data-lucide="activity" class="nav-icon"></i><span>监控</span></a>
-            <a href="/memes-page" class="bottom-nav-item"><i data-lucide="image" class="nav-icon"></i><span>表情</span></a>
-            <a href="/batch-upload-page" class="bottom-nav-item"><i data-lucide="upload" class="nav-icon"></i><span>上传</span></a>
-            <a href="/general-settings-page" class="bottom-nav-item"><i data-lucide="settings" class="nav-icon"></i><span>设置</span></a>
-        </div>
-    </nav>
-
-    <div class="toast-container" id="toast-container"></div>
-
-    <script src="/js/theme.js"></script>
-    <script>
         function showToast(msg, type='info') {
             const c = document.getElementById('toast-container');
             const t = document.createElement('div');
@@ -288,7 +279,7 @@
         function statusBadge(status) {
             const color = {
                 READY: 'var(--accent-green)', MISSING: 'var(--accent-red)',
-                DOWNLOADING: 'var(--accent-cyan)', ERROR: 'var(--accent-red)',
+                DOWNLOADING: 'var(--accent)', ERROR: 'var(--accent-red)',
                 DISABLED: 'var(--text-secondary)'
             }[status] || 'var(--text-secondary)';
             return `<span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;border:1px solid ${color};color:${color};">${status}</span>`;
@@ -298,7 +289,7 @@
             const list = document.getElementById('model-list');
             list.innerHTML = '';
             if (!configured.length) {
-                list.innerHTML = '<div class="form-hint">未配置任何模型（在 bot.models.models 中添加 key 即可）。</div>';
+                list.innerHTML = '<div class="form-hint">暂无模型 请在 bot.models.models 添加 key</div>';
             }
             configured.forEach(m => {
                 const card = document.createElement('div');
@@ -312,13 +303,13 @@
                 card.innerHTML = `
                     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
                         <div><b style="color:var(--text-primary);">${m.key}</b>
-                            <span style="color:var(--text-secondary);font-size:12px;">（${m.type}，维度 ${m.dim || 'N/A'}）</span></div>
+                            <span style="color:var(--text-secondary);font-size:12px;">${m.type} 维度 ${m.dim || 'N/A'}</span></div>
                         ${statusBadge(m.status)}
                     </div>
                     <div style="font-size:12px;color:var(--text-secondary);margin-bottom:8px;">${m.message || ''}</div>
-                    <div style="font-size:12px;color:var(--text-secondary);margin-bottom:4px;">本地目录：<code>${m.localDir}</code></div>
+                    <div style="font-size:12px;color:var(--text-secondary);margin-bottom:4px;">目录 <code>${m.localDir}</code></div>
                     ${fileRows}
-                    ${missing.length ? `<button class="btn btn-primary btn-sm" style="margin-top:10px;" onclick="downloadModel('${m.key}')">下载缺失文件（${missing.length}）</button>` : ''}
+                    ${missing.length ? `<button class="btn btn-primary btn-sm" style="margin-top:10px;" onclick="downloadModel('${m.key}')">下载缺失 ${missing.length} 个文件</button>` : ''}
                 `;
                 list.appendChild(card);
             });
@@ -329,12 +320,12 @@
                 const item = document.createElement('div');
                 item.style.cssText = 'padding:12px;background:var(--bg-tertiary);border:1px solid var(--border-color);border-radius:10px;margin-bottom:10px;';
                 const files = (c.files || []).map(f =>
-                    `<div style="font-size:11px;color:var(--text-secondary);word-break:break-all;">• ${f.name} — <a href="${f.url}" target="_blank" style="color:var(--accent-cyan);">${f.url}</a></div>`).join('');
+                    `<div style="font-size:11px;color:var(--text-secondary);word-break:break-all;">• ${f.name} — <a href="${f.url}" target="_blank" style="color:var(--accent);">${f.url}</a></div>`).join('');
                 item.innerHTML = `
                     <div style="margin-bottom:4px;"><b style="color:var(--text-primary);">${c.key}</b>
-                        <span style="color:var(--text-secondary);font-size:12px;">（${c.type}，维度 ${c.dim || 'N/A'}）</span></div>
+                        <span style="color:var(--text-secondary);font-size:12px;">${c.type} 维度 ${c.dim || 'N/A'}</span></div>
                     <div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px;">${c.description || ''}</div>
-                    <div style="font-size:12px;color:var(--text-secondary);margin-bottom:4px;">建议本地目录：<code>${c.recommendedLocalDir}</code></div>
+                    <div style="font-size:12px;color:var(--text-secondary);margin-bottom:4px;">建议目录 <code>${c.recommendedLocalDir}</code></div>
                     ${files}
                 `;
                 cat.appendChild(item);
@@ -358,6 +349,28 @@
         loadAiConfig();
         loadModels();
         updateGeneralThemeUI();
+    
+        if (typeof downloadModel !== 'undefined') window.downloadModel = downloadModel;
+        if (typeof loadModels !== 'undefined') window.loadModels = loadModels;
+        if (typeof toggleApiKeyVisibility !== 'undefined') window.toggleApiKeyVisibility = toggleApiKeyVisibility;
+        if (typeof updateAi !== 'undefined') window.updateAi = updateAi;
+        window.JOnePage = { destroy: function () { _timers.forEach(function (id) { clearInterval(id); }); _timers = []; } };
+    })();
     </script>
+</main>
+
+    <nav class="bottom-nav">
+        <div class="bottom-nav-items">
+            <a href="/" class="bottom-nav-item"><i data-lucide="layout-dashboard" class="nav-icon"></i><span>概览</span></a>
+            <a href="/logs-page" class="bottom-nav-item"><i data-lucide="scroll-text" class="nav-icon"></i><span>日志</span></a>
+            <a href="/memes-page" class="bottom-nav-item"><i data-lucide="image" class="nav-icon"></i><span>表情</span></a>
+            <a href="/batch-upload-page" class="bottom-nav-item"><i data-lucide="upload" class="nav-icon"></i><span>上传</span></a>
+            <a href="/general-settings-page" class="bottom-nav-item"><i data-lucide="settings" class="nav-icon"></i><span>设置</span></a>
+        </div>
+    </nav>
+
+    <div class="toast-container" id="toast-container"></div>
+
+    
 </body>
 </html>

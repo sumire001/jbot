@@ -35,7 +35,8 @@ public class AuthInterceptor implements HandlerInterceptor {
         // 放行登录页面和认证相关接口
         if (requestURI.equals("/login") || 
             requestURI.startsWith("/api/auth/") || 
-            requestURI.startsWith("/api/vocabulary/")) {
+            requestURI.startsWith("/api/vocabulary/") ||
+            requestURI.startsWith("/api/mcmods/")) {  // 模组同步小工具自带 token 鉴权
             return true;
         }
 

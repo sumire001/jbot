@@ -2,13 +2,15 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="shortcut icon" type="image/png" href="/favicon.png?v=1">
     <title>命令设置 - ichikaBot</title>
-    <link rel="stylesheet" href="/css/theme.css?v=20260816">
-    <link rel="stylesheet" href="/css/config.css?v=20260816">
+    <link rel="stylesheet" href="/css/theme.css?v=20261124a">
+    <link rel="stylesheet" href="/css/config.css?v=20261031f">
     <!-- Lucide 矢量图标库（defer：并行加载，不阻塞页面渲染） -->
-    <script src="https://unpkg.com/lucide@latest" defer></script>
+    <script src="/js/lucide.min.js?v=20261031g" defer></script>
+    <script src="/js/app.js?v=20261124a"></script>
+    <script src="/js/theme.js?v=20261031"></script>
 </head>
 <body>
     <aside class="sidebar" id="sidebar">
@@ -32,9 +34,9 @@
                 <i data-lucide="layout-dashboard" class="nav-icon"></i>
                 <span>概览 Dashboard</span>
             </a>
-            <a href="/monitor-page" class="nav-item">
-                <i data-lucide="activity" class="nav-icon"></i>
-                <span>实时监控 Monitor</span>
+            <a href="/logs-page" class="nav-item">
+                <i data-lucide="scroll-text" class="nav-icon"></i>
+                <span>运行日志 Logs</span>
             </a>
 
             <div class="nav-group-title">核心配置</div>
@@ -91,7 +93,7 @@
             <div class="page-header">
                 <div>
                     <h1 class="page-title">命令设置</h1>
-                    <p class="page-subtitle">机器人命令前缀、别名映射与管理员权限</p>
+                    <p class="page-subtitle">命令前缀 别名与权限</p>
                 </div>
             </div>
 
@@ -104,7 +106,7 @@
                     <div class="form-group">
                         <label class="form-label">命令前缀</label>
                         <input type="text" id="cmd-prefix" class="form-input" maxlength="4" value="/" style="max-width: 120px;">
-                        <div class="form-hint">所有命令必须以此开头，最长 4 字符。</div>
+                        <div class="form-hint">命令前缀 最长 4 字符</div>
                     </div>
 
                     <!-- 统一表格：表头 -->
@@ -142,22 +144,12 @@
                 </div>
             </div>
         </div>
-    </main>
+        <script>
+    (function () {
+        var _timers = [];
+        var _origSetInterval = window.setInterval;
+        function setInterval(fn, ms) { var id = _origSetInterval(fn, ms); _timers.push(id); return id; }
 
-    <nav class="bottom-nav">
-        <div class="bottom-nav-items">
-            <a href="/" class="bottom-nav-item"><i data-lucide="layout-dashboard" class="nav-icon"></i><span>概览</span></a>
-            <a href="/monitor-page" class="bottom-nav-item"><i data-lucide="activity" class="nav-icon"></i><span>监控</span></a>
-            <a href="/memes-page" class="bottom-nav-item"><i data-lucide="image" class="nav-icon"></i><span>表情</span></a>
-            <a href="/batch-upload-page" class="bottom-nav-item"><i data-lucide="upload" class="nav-icon"></i><span>上传</span></a>
-            <a href="/general-settings-page" class="bottom-nav-item"><i data-lucide="settings" class="nav-icon"></i><span>设置</span></a>
-        </div>
-    </nav>
-
-    <div class="toast-container" id="toast-container"></div>
-
-    <script src="/js/theme.js"></script>
-    <script>
         function showToast(msg, type='info') {
             const c = document.getElementById('toast-container');
             const t = document.createElement('div');
@@ -202,7 +194,7 @@
             container.innerHTML = '';
             const allCmds = new Set([...Object.keys(aliases || {}), ...Object.keys(permissions || {})]);
             if (allCmds.size === 0) {
-                container.innerHTML = '<div class="form-hint" style="padding:12px 16px;">暂无命令配置，可在下方添加</div>';
+                container.innerHTML = '<div class="form-hint" style="padding:12px 16px;">暂无命令配置</div>';
                 return;
             }
             allCmds.forEach(cmd => {
@@ -349,6 +341,26 @@
         checkAuth();
         loadCommandConfig();
         updateGeneralThemeUI();
+    
+        if (typeof addCommandRow !== 'undefined') window.addCommandRow = addCommandRow;
+        if (typeof updateCommandConfig !== 'undefined') window.updateCommandConfig = updateCommandConfig;
+        window.JOnePage = { destroy: function () { _timers.forEach(function (id) { clearInterval(id); }); _timers = []; } };
+    })();
     </script>
+</main>
+
+    <nav class="bottom-nav">
+        <div class="bottom-nav-items">
+            <a href="/" class="bottom-nav-item"><i data-lucide="layout-dashboard" class="nav-icon"></i><span>概览</span></a>
+            <a href="/logs-page" class="bottom-nav-item"><i data-lucide="scroll-text" class="nav-icon"></i><span>日志</span></a>
+            <a href="/memes-page" class="bottom-nav-item"><i data-lucide="image" class="nav-icon"></i><span>表情</span></a>
+            <a href="/batch-upload-page" class="bottom-nav-item"><i data-lucide="upload" class="nav-icon"></i><span>上传</span></a>
+            <a href="/general-settings-page" class="bottom-nav-item"><i data-lucide="settings" class="nav-icon"></i><span>设置</span></a>
+        </div>
+    </nav>
+
+    <div class="toast-container" id="toast-container"></div>
+
+    
 </body>
 </html>

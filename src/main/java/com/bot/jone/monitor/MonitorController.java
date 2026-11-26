@@ -1,6 +1,7 @@
 package com.bot.jone.monitor;
 
 import com.bot.jone.config.ImagesConfig;
+import com.bot.jone.handler.WebSocketSessionManager;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -29,6 +30,12 @@ public class MonitorController {
     @Autowired
     private ImagesConfig imagesConfig;
 
+    @Autowired
+    private SystemMemoryService systemMemoryService;
+
+    @Autowired
+    private WebSocketSessionManager webSocketSessionManager;
+
     /**
      * 获取内存报告
      * GET http://localhost:9026/monitor/memory
@@ -42,6 +49,32 @@ public class MonitorController {
         result.put("limit", Map.of(
             "maxHeapMB", 100,
             "configMaxMB", imagesConfig.getDownload().getMaxSizeMb()
+        ));
+        return result;
+    }
+
+    /**
+     * 系统内存概览：物理内存 + 本应用占用 + 百分比
+     */
+    @GetMapping("/system-memory")
+    public Map<String, Object> getSystemMemory() {
+        Map<String, Object> result = new HashMap<>();
+        result.put("success", true);
+        result.put("data", systemMemoryService.memory());
+        return result;
+    }
+
+    /**
+     * Bot 连接概览：当前活跃的 OneBot WebSocket 连接数
+     */
+    @GetMapping("/bot-connections")
+    public Map<String, Object> getBotConnections() {
+        Map<String, Object> result = new HashMap<>();
+        result.put("success", true);
+        result.put("data", Map.of(
+                "active", webSocketSessionManager.getActiveSessionCount(),
+                "total", webSocketSessionManager.getSessionCount(),
+                "online", webSocketSessionManager.hasActiveSession()
         ));
         return result;
     }

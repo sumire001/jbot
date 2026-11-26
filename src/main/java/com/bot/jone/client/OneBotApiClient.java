@@ -113,6 +113,42 @@ public class OneBotApiClient {
     }
 
     /**
+     * 同步获取机器人登录信息（get_login_info，标准 OneBot API）。
+     * 回包 data 含 user_id（机器人QQ号）/ nickname（QQ昵称）。
+     * 超时返回 null，调用方降级。
+     */
+    public JSONObject getLoginInfo(Session session) {
+        try {
+            CompletableFuture<JSONObject> f = sendRequest(session, "get_login_info", new JSONObject());
+            return f.get(5, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            log.warn("[get_login_info] 超时(5s)");
+            return null;
+        } catch (Exception e) {
+            log.warn("[get_login_info] 失败: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * 同步获取 OneBot 实现版本信息（get_version_info）。
+     * NapCat 回包 data 含 app_name / app_version / protocol_version（QQ 版本视实现而定）。
+     * 超时返回 null，调用方降级为 "unknown"。
+     */
+    public JSONObject getVersionInfo(Session session) {
+        try {
+            CompletableFuture<JSONObject> f = sendRequest(session, "get_version_info", new JSONObject());
+            return f.get(5, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            log.warn("[get_version_info] 超时(5s)");
+            return null;
+        } catch (Exception e) {
+            log.warn("[get_version_info] 失败: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    /**
      * 由 WebSocket 接收线程在收到带 echo 的 API 回包时调用，按 echo 唤醒对应 Future。
      * 处理 retcode != 0 的失败情况（以异常完成 Future）。
      */
@@ -299,6 +335,33 @@ public class OneBotApiClient {
             return true;
         } catch (IOException e) {
             log.error("发送图片(base64-原图)失败: {}", imageFile, e);
+            return false;
+        }
+    }
+
+    /**
+     * 通过 OneBot 上传本地文件到群/好友（upload_group_file / upload_private_file）。
+     * 用 echo 同步等回执，返回是否成功。LLOneBot/NapCat 均支持这两个 action。
+     *
+     * @param file 本地文件绝对路径（OneBot 侧可读）
+     * @param name 展示给用户的文件名
+     */
+    public boolean sendFile(Session session, String msgType, Long targetId, String file, String name) {
+        String action = "group".equals(msgType) ? "upload_group_file" : "upload_private_file";
+        JSONObject params = new JSONObject();
+        params.put("group".equals(msgType) ? "group_id" : "user_id", targetId);
+        params.put("file", file);
+        params.put("name", name);
+        try {
+            CompletableFuture<JSONObject> f = sendRequest(session, action, params);
+            JSONObject resp = f.get(20, TimeUnit.SECONDS);
+            log.info("[文件] 发送成功: action={}, file={}, target={}", action, file, targetId);
+            return resp != null;
+        } catch (TimeoutException e) {
+            log.warn("[文件] 发送超时(20s): action={}, file={}", action, file);
+            return false;
+        } catch (Exception e) {
+            log.error("[文件] 发送失败: action={}, file={}", action, file, e);
             return false;
         }
     }

@@ -23,6 +23,11 @@
             border-radius: 16px;
             margin-bottom: 20px;
             overflow: hidden;
+            transition: all 0.2s ease;
+        }
+
+        .config-panel:hover {
+            box-shadow: 0 8px 24px rgba(0,0,0,0.4);
         }
 
         .config-panel-header {
@@ -46,7 +51,7 @@
             content: '';
             width: 3px;
             height: 16px;
-            background: var(--gradient-1);
+            background: var(--gradient-primary);
             border-radius: 2px;
         }
 
@@ -57,11 +62,11 @@
         .badge {
             display: inline-block;
             padding: 2px 8px;
-            background: rgba(0, 217, 255, 0.1);
-            border: 1px solid rgba(0, 217, 255, 0.3);
+            background: var(--accent-soft);
+            border: 1px solid var(--accent-border);
             border-radius: 4px;
             font-size: 11px;
-            color: var(--accent-cyan);
+            color: var(--accent);
             margin-left: 8px;
         }
 
@@ -89,8 +94,8 @@
 
         .form-input:focus {
             outline: none;
-            border-color: var(--accent-cyan);
-            box-shadow: 0 0 0 3px rgba(0, 217, 255, 0.1);
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px var(--accent-soft);
         }
 
         .form-textarea {
@@ -110,8 +115,8 @@
 
         .form-textarea:focus {
             outline: none;
-            border-color: var(--accent-cyan);
-            box-shadow: 0 0 0 3px rgba(0, 217, 255, 0.1);
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px var(--accent-soft);
         }
 
         .form-hint {
@@ -139,13 +144,12 @@
         }
 
         .btn-primary {
-            background: var(--gradient-1);
+            background: var(--gradient-primary);
             color: #fff;
         }
 
         .btn-primary:hover {
             opacity: 0.9;
-            transform: translateY(-1px);
         }
 
         .btn-secondary {
@@ -197,7 +201,7 @@
         }
 
         .switch input:checked + .slider {
-            background: var(--gradient-1);
+            background: var(--gradient-primary);
             border-color: transparent;
         }
 
@@ -228,7 +232,7 @@
 
         .toast.success { border-left: 4px solid var(--accent-green); }
         .toast.error { border-left: 4px solid var(--accent-red); }
-        .toast.info { border-left: 4px solid var(--accent-cyan); }
+        .toast.info { border-left: 4px solid var(--accent); }
 
         @keyframes fadeIn {
             from { transform: translateX(100%); opacity: 0; }
@@ -251,11 +255,11 @@
             transition: all 0.2s ease;
         }
 
-        .theme-radio:hover { border-color: var(--accent-cyan); }
+        .theme-radio:hover { border-color: var(--accent); }
 
         .theme-radio.active {
-            border-color: var(--accent-cyan);
-            background: rgba(0, 217, 255, 0.1);
+            border-color: var(--accent);
+            background: var(--accent-soft);
         }
 
         .theme-radio-icon { font-size: 24px; margin-bottom: 4px; }
@@ -320,7 +324,7 @@
             transition: 0.3s;
         }
         .switch-input:checked + .switch-slider-sm {
-            background: var(--gradient-1);
+            background: var(--gradient-primary);
             border-color: transparent;
         }
         .switch-input:checked + .switch-slider-sm:before {
@@ -333,7 +337,7 @@
             cursor: pointer; font-size: 13px; padding: 4px 8px; border-radius: 4px;
             transition: background 0.2s;
         }
-        .btn-del:hover { background: rgba(245,108,108,0.1); }
+        .btn-del:hover { background: var(--accent-red-soft); }
         /* 添加行 */
         .cmd-add-row {
             display: flex;
@@ -345,7 +349,7 @@
         }
         .cmd-add-row .form-input { background: var(--bg-card); }
         .btn-add {
-            background: var(--gradient-1); color: #fff; border: none;
+            background: var(--gradient-primary); color: #fff; border: none;
             padding: 9px 18px; border-radius: 8px; cursor: pointer;
             font-size: 13px; font-weight: 500; transition: opacity 0.2s;
             flex-shrink: 0;
@@ -359,8 +363,26 @@
             .form-grid { grid-template-columns: 1fr; }
             .btn { padding: 14px 20px; font-size: 16px; min-height: 48px; }
             .form-input { padding: 14px; font-size: 16px; min-height: 48px; }
-            .toast-container { top: calc(var(--navbar-height) + 8px); right: 8px; }
+            .toast-container { top: 64px; right: 8px; }
             .toast { min-width: 180px; font-size: 12px; padding: 8px 14px; }
             .theme-radio-group { grid-template-columns: 1fr; }
 
+            /* 命令列表：移动端改为纵向卡片，避免 ~498px 最小宽度横向溢出 */
+            .cmd-list-header { display: none; }
+            .cmd-row, .cmd-add-row {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 10px;
+                padding: 14px 16px;
+            }
+            .col-cmd-name, .col-cmd-alias, .col-cmd-perm, .col-cmd-action {
+                width: auto;
+                min-width: 0;
+                flex: none;
+            }
+            .col-cmd-perm { justify-content: flex-start; }
+            .cmd-add-row .form-input { width: 100%; }
+            .btn-add { width: 100%; padding: 12px; }
+            .btn-del { padding: 8px 12px; min-height: 36px; }
+            .form-textarea { font-size: 16px; }
         }

@@ -17,13 +17,25 @@ import com.bot.jone.ai.model.UserMemory;
 import com.bot.jone.config.CommandConfig;
 import com.bot.jone.config.GalleryConfig;
 import com.bot.jone.service.GalleryService;
+import com.bot.jone.mc.McService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.stereotype.Component;
 
 import javax.websocket.Session;
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.Proxy;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Base64;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -57,6 +69,9 @@ public class CommandHandler {
     private ImageCompressor imageCompressor;
 
     @Autowired
+    private com.bot.jone.status.StatusConfig statusConfig;
+
+    @Autowired
     private AiService aiService;
 
     @Autowired
@@ -80,10 +95,19 @@ public class CommandHandler {
     @Autowired
     private GalleryConfig galleryConfig;
 
-    private final Random random = new Random();
+    @Autowired
+    private com.bot.jone.sekai.SekaiService sekaiService;
 
-    // 上一次 /peek 的分类，供 /look 命令复用（重启后清空）
-    private volatile String lastPeekCategory = null;
+    @Autowired
+    private com.bot.jone.status.StatusImageRenderer statusImageRenderer;
+
+    @Autowired
+    private com.bot.jone.status.SystemStatusCollector statusCollector;
+
+    @Autowired
+    private McService mcService;
+
+    private final Random random = new Random();
 
     public void handle(OneBotEvent event, Session session) {
         // 提取消息内容（支持多种类型）
@@ -157,10 +181,43 @@ public class CommandHandler {
             handleClearMemory(event, session, commandConfig.getPrefix() + "clear-memory " + params);
         } else if (commandConfig.matches(commandBody, "categories")) {
             handleCategories(event, session);
-        } else if (commandConfig.matches(commandBody, "peek")) {
-            handleGallery(event, session, commandBody);
         } else if (commandConfig.matches(commandBody, "look")) {
             handleLook(event, session, commandBody);
+        } else if (commandConfig.matches(commandBody, "ickb30")) {
+            handleB30(event, session, extractParams(commandBody, "ickb30").trim());
+        } else if (commandConfig.matches(commandBody, "状态")) {
+            handleStatus(event, session);
+        } else if (commandConfig.matches(commandBody, "mc")) {
+            handleMc(event, session, extractParams(commandBody, "mc"));
+        }
+    }
+
+    /**
+     * MC 服管命令组 /mc <子命令> [参数]。
+     * 实际逻辑（RCON、鉴权、重启、备份、诊断文本）全部在 com.bot.jone.mc 包内，
+     * 这里只负责把 OneBot 发送能力包装成回调注入。
+     */
+    private void handleMc(OneBotEvent event, Session session, String params) {
+        String msgType = event.getMessageType();
+        Long targetId = "group".equals(msgType) ? event.getGroupId() : event.getUserId();
+        Long groupId = "group".equals(msgType) ? event.getGroupId() : null;
+        log.info("[MC] handleMc enter params={} msgType={} target={} session={} open={}",
+                params, msgType, targetId,
+                session == null ? "null" : session.getId(), session != null && session.isOpen());
+        try {
+            mcService.handle(event.getUserId(), groupId, params, text -> {
+                log.info("[MC] reply len={} open={}", text == null ? -1 : text.length(),
+                        session != null && session.isOpen());
+                apiClient.sendText(session, msgType, targetId, text);
+                log.info("[MC] reply sent");
+            }, (filePath, displayName) -> apiClient.sendFile(session, msgType, targetId, filePath, displayName));
+            log.info("[MC] handleMc done");
+        } catch (Throwable t) {
+            // Error 不会被上层的 catch(Exception) 捕获，会被 FutureTask 静默吞掉，
+            // 表现为「命令已收到但群里完全没反应且日志无异常」。
+            log.error("[MC] 命令处理异常(Throwable)", t);
+            apiClient.sendText(session, msgType, targetId,
+                    "MC 命令处理异常：" + t);
         }
     }
 
@@ -258,13 +315,14 @@ public class CommandHandler {
     }
 
     /**
-     * 画廊命令：/peek &lt;分类&gt; [页码]
+     * 画廊命令（统一入口）：/look &lt;分类&gt; [-p 页码] [-n 图片编号（文件名数字）]
      *  - 分类必填（如 memes / pjsk）
-     *  - 页码可选，默认第 1 页；支持负数查倒数页（-1 = 最后一页，-2 = 倒数第 2 页）
-     *  - 指定单图查看（第三个参数）暂未实现，给出提示
-     * 生成通过外部 HTML→图片 API 完成，异步执行避免阻塞 WS 线程。
+     *  - 默认发送第 1 页的画廊 web 截图（本地 Chromium 渲染）
+     *  - -p 2 指定第 2 页截图；支持负数查倒数页（-1 = 最后一页）
+     *  - -n 5 发送该分类下按文件名排序的第 5 张原图
+     * 截图异步生成，避免阻塞 WS 线程；单图直接同步发送。
      */
-    private void handleGallery(OneBotEvent event, Session session, String commandBody) {
+    private void handleLook(OneBotEvent event, Session session, String commandBody) {
         String msgType = event.getMessageType();
         Long targetId = "group".equals(msgType) ? event.getGroupId() : event.getUserId();
         String prefix = commandConfig.getPrefix();
@@ -273,67 +331,113 @@ public class CommandHandler {
             apiClient.sendText(session, msgType, targetId, "画廊功能未启用");
             return;
         }
-        if (galleryConfig.getApiKey() == null || galleryConfig.getApiKey().isBlank()) {
-            apiClient.sendText(session, msgType, targetId,
-                    "画廊功能未配置 API Key，请在 config/application.yml 设置 bot.gallery.api-key");
-            return;
-        }
 
-        String params = extractParams(commandBody, "peek").trim();
+        String params = extractParams(commandBody, "look").trim();
         String[] tokens = params.isEmpty() ? new String[0] : params.split("\\s+");
 
         if (tokens.length == 0) {
             apiClient.sendText(session, msgType, targetId,
-                    "用法：" + prefix + "peek <分类> [页码]\n" +
-                    "请选择分类；可用 /categories 查看分类");
+                    "用法：" + prefix + "look <分类> [-p 页码] [-n 图片编号]\n" +
+                    "例：" + prefix + "look memes 发第1页截图，" + prefix + "look memes -n 5 发编号为5的原图\n" +
+                    "可用 " + prefix + "categories 查看分类");
             return;
         }
 
         String category = tokens[0];
-        lastPeekCategory = category; // 记录，供 /look 复用
+        Integer pageArg = null;   // -p 页码
+        Integer indexArg = null;  // -n 图片编号（文件名数字）
+
+        // 解析 -p / -n（支持 -p2 与 -p 2 两种写法）
+        for (int i = 1; i < tokens.length; i++) {
+            String t = tokens[i].toLowerCase();
+            if (t.equals("-p") || t.equals("-n")) {
+                if (i + 1 >= tokens.length) {
+                    apiClient.sendText(session, msgType, targetId, "参数 " + t + " 后需要跟数字");
+                    return;
+                }
+                int v = parseGalleryInt(tokens[++i]);
+                if (v == Integer.MIN_VALUE) {
+                    apiClient.sendText(session, msgType, targetId, "参数 " + t + " 必须是数字");
+                    return;
+                }
+                if (t.equals("-p")) pageArg = v; else indexArg = v;
+            } else if (t.startsWith("-p") && t.length() > 2) {
+                int v = parseGalleryInt(t.substring(2));
+                if (v == Integer.MIN_VALUE) {
+                    apiClient.sendText(session, msgType, targetId, "页码必须是数字");
+                    return;
+                }
+                pageArg = v;
+            } else if (t.startsWith("-n") && t.length() > 2) {
+                int v = parseGalleryInt(t.substring(2));
+                if (v == Integer.MIN_VALUE) {
+                    apiClient.sendText(session, msgType, targetId, "图片序号必须是数字");
+                    return;
+                }
+                indexArg = v;
+            }
+        }
+
+        if (pageArg != null && indexArg != null) {
+            apiClient.sendText(session, msgType, targetId, "-p（页码）和 -n（单图序号）不能同时使用");
+            return;
+        }
 
         File dir = new File(imagesConfig.getRootDir(), category);
         if (!dir.isDirectory()) {
-            apiClient.sendText(session, msgType, targetId, "分类 [" + category + "] 不存在（可用 /categories 查看）");
+            apiClient.sendText(session, msgType, targetId, "分类 [" + category + "] 不存在（可用 " + prefix + "categories 查看）");
             return;
         }
+        // 与 GalleryService.generatePage 保持同一排序（按文件名数字值），保证 -n 编号和截图编号一致
         File[] imgs = dir.listFiles((d, n) -> isGalleryImage(n));
         if (imgs == null || imgs.length == 0) {
             apiClient.sendText(session, msgType, targetId, "分类 [" + category + "] 里没有图片");
             return;
         }
+        java.util.Arrays.sort(imgs, GalleryService.NUMERIC_NAME_COMPARATOR);
 
-        int perPage = galleryConfig.getCols() * galleryConfig.getRows();
-        int total = (imgs.length + perPage - 1) / perPage;
-
-        int page = 1;
-        if (tokens.length >= 2) {
-            try {
-                int p = Integer.parseInt(tokens[1].trim());
-                if (p < 0) {
-                    p = total + p + 1; // 负数查倒数页：-1 -> 最后一页
+        // ---------- -n：发文件名编号为 N 的原图（如 1.gif → -n 1）----------
+        if (indexArg != null) {
+            File target = findImageByNumber(imgs, indexArg);
+            if (target == null) {
+                // 非数字命名的分类（如 auto_msg_*）按排序位置兜底
+                if (indexArg >= 1 && indexArg <= imgs.length) {
+                    target = imgs[indexArg - 1];
                 }
-                page = p;
-            } catch (NumberFormatException e) {
+            }
+            if (target == null) {
                 apiClient.sendText(session, msgType, targetId,
-                        "页码必须是数字，例如：" + prefix + "peek " + category + " 3  或  -1（倒数第1页）");
+                        "分类 [" + category + "] 里没有编号为 " + indexArg + " 的图片");
                 return;
             }
-        }
-        if (page < 1 || page > total) {
-            apiClient.sendText(session, msgType, targetId,
-                    "页码超出范围，共 " + total + " 页（" + prefix + "peek " + category + " 1 ~ " + total + "）");
+            sendSingleGalleryImage(session, msgType, targetId, target);
             return;
         }
 
-        final int fPage = page;
+        // ---------- 默认 / -p：发画廊 web 截图 ----------
+        int perPage = galleryConfig.getCols() * galleryConfig.getRows();
+        int total = (imgs.length + perPage - 1) / perPage;
+        int page = 1;
+        if (pageArg != null) {
+            int p = pageArg;
+            if (p < 0) {
+                p = total + p + 1; // 负数查倒数页：-1 -> 最后一页
+            }
+            if (p < 1 || p > total) {
+                apiClient.sendText(session, msgType, targetId,
+                        "页码超出范围，共 " + total + " 页（" + prefix + "look " + category + " -p 1 ~ " + total + "）");
+                return;
+            }
+            page = p;
+        }
 
+        final int fPage = page;
         CompletableFuture.runAsync(() -> {
             try {
                 File png = galleryService.generatePage(category, fPage);
                 if (png == null || !png.exists()) {
                     apiClient.sendText(session, msgType, targetId,
-                            "画廊生成失败（接口异常或额度不足，检查 bot.gallery.api-key）");
+                            "画廊生成失败（本地截图异常，检查 B30 渲染环境是否就绪）");
                     return;
                 }
                 // 以 base64 内嵌发送；客户端会在发送前重编码为受控 JPEG(q88) 缩小体积，
@@ -351,60 +455,31 @@ public class CommandHandler {
         });
     }
 
-    /**
-     * 单图查看命令：/look &lt;id&gt;
-     *  - id 为图片文件名（可带或不带扩展名），如 1 / 1.jpg
-     *  - 分类自动使用上一次 /peek 的分类（lastPeekCategory）
-     *  - 直接读取本地原图以 base64 发送（受控 JPEG q88 缩小体积），不依赖 hcti
-     */
-    private void handleLook(OneBotEvent event, Session session, String commandBody) {
-        String msgType = event.getMessageType();
-        Long targetId = "group".equals(msgType) ? event.getGroupId() : event.getUserId();
-        String prefix = commandConfig.getPrefix();
-
-        if (lastPeekCategory == null) {
-            apiClient.sendText(session, msgType, targetId, "请先 /peek 一个分类，再使用 /look <id>");
-            return;
+    /** 解析画廊命令里的整数参数，非法返回 Integer.MIN_VALUE 标记 */
+    private static int parseGalleryInt(String s) {
+        try {
+            return Integer.parseInt(s.trim());
+        } catch (NumberFormatException e) {
+            return Integer.MIN_VALUE;
         }
+    }
 
-        String params = extractParams(commandBody, "look").trim();
-        if (params.isEmpty()) {
-            apiClient.sendText(session, msgType, targetId,
-                    "用法：" + prefix + "look <图片id>（id 为文件名，如 " + prefix + "look 1）");
-            return;
-        }
-
-        File dir = new File(imagesConfig.getRootDir(), lastPeekCategory);
-        if (!dir.isDirectory()) {
-            apiClient.sendText(session, msgType, targetId, "上次查看的分类 [" + lastPeekCategory + "] 已不存在");
-            return;
-        }
-        File[] imgs = dir.listFiles((d, n) -> isGalleryImage(n));
-        if (imgs == null || imgs.length == 0) {
-            apiClient.sendText(session, msgType, targetId, "分类 [" + lastPeekCategory + "] 里没有图片");
-            return;
-        }
-
-        // 按文件名（去扩展名）或完整文件名匹配 id，大小写不敏感
-        String id = params;
-        File target = null;
+    /** 按编号找图：文件名（去扩展名）等于该数字即命中，如 1 ↔ 1.gif */
+    private static File findImageByNumber(File[] imgs, int number) {
+        String want = String.valueOf(number);
         for (File f : imgs) {
             String base = f.getName();
             int dot = base.lastIndexOf('.');
             String noExt = dot > 0 ? base.substring(0, dot) : base;
-            if (noExt.equalsIgnoreCase(id) || base.equalsIgnoreCase(id)) {
-                target = f;
-                break;
+            if (noExt.equals(want)) {
+                return f;
             }
         }
-        if (target == null) {
-            apiClient.sendText(session, msgType, targetId,
-                    "在分类 [" + lastPeekCategory + "] 中找不到 id 为 [" + id + "] 的图片；可先 " + prefix + "peek " + lastPeekCategory + " 查看编号");
-            return;
-        }
+        return null;
+    }
 
-        // 单图查看：GIF 动图 / PNG 透明 / WebP / BMP 须保留原格式（重编码成 JPEG 会丢动图/透明），
-        // 仅纯静态 JPG 才受控压缩以控制 base64 体积、避免冲垮跨机器 WebSocket。
+    /** 发送单张画廊原图：GIF/PNG/WebP/BMP 保留原格式，静态 JPG 受控压缩 */
+    private void sendSingleGalleryImage(Session session, String msgType, Long targetId, File target) {
         String lower = target.getName().toLowerCase();
         boolean keepRaw = lower.endsWith(".gif") || lower.endsWith(".png")
                 || lower.endsWith(".webp") || lower.endsWith(".bmp");
@@ -414,6 +489,283 @@ public class CommandHandler {
         if (!sent) {
             apiClient.sendText(session, msgType, targetId, "图片发送超时/失败（可能是单帧过大）");
         }
+    }
+
+    /**
+     * 处理 pjsk B30 查询 / 绑定命令。
+     *   /ickb30                          查主账号（默认 jp 服）
+     *   /ickb30 u2                        查第 2 个账号
+     *   /ickb30 cn                        查 cn 服
+     *   /ickb30 bind <游戏ID> [region] [main]  绑定
+     */
+    private void handleB30(OneBotEvent event, Session session, String params) {
+        String msgType = event.getMessageType();
+        Long targetId = "group".equals(msgType) ? event.getGroupId() : event.getUserId();
+
+        String[] tokens = params.isEmpty() ? new String[0] : params.split("\\s+");
+        if (tokens.length > 0 && "bind".equalsIgnoreCase(tokens[0])) {
+            handleB30Bind(event, session, targetId, msgType, tokens);
+            return;
+        }
+
+        String region = "jp";
+        int slot = 0;
+        for (String t : tokens) {
+            if (t.length() > 1 && t.charAt(0) == 'u' && Character.isDigit(t.charAt(1))) {
+                slot = Integer.parseInt(t.substring(1)) - 1;
+            } else if (Set.of("jp", "cn", "en", "tw", "kr").contains(t.toLowerCase())) {
+                region = t.toLowerCase();
+            }
+        }
+
+        final String fRegion = region;
+        final int fSlot = slot;
+        CompletableFuture.runAsync(() -> {
+            try {
+                byte[] png = sekaiService.makeB30Image(event.getUserId(), fRegion, fSlot);
+                if (png == null || png.length == 0) {
+                    apiClient.sendText(session, msgType, targetId,
+                            "B30 图片生成失败（数据源 / 定数表 / 本地渲染异常）");
+                    return;
+                }
+                File tmp = new File(imagesConfig.getTempDir(),
+                        "b30_" + event.getUserId() + "_" + System.currentTimeMillis() + ".png");
+                try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                    fos.write(png);
+                }
+                boolean sent = apiClient.sendImageBase64(session, msgType, targetId, tmp);
+                if (!sent) {
+                    apiClient.sendText(session, msgType, targetId, "B30 图片发送超时/失败（可能是单帧过大）");
+                }
+            } catch (Exception e) {
+                log.error("[B30] 生成异常", e);
+                apiClient.sendText(session, msgType, targetId, "B30 生成失败：" + e.getMessage());
+            }
+        });
+    }
+
+    private void handleB30Bind(OneBotEvent event, Session session, Long targetId, String msgType, String[] tokens) {
+        Long gameUid = null;
+        String region = "jp";
+        boolean main = false;
+        for (int i = 1; i < tokens.length; i++) {
+            String t = tokens[i];
+            if (Set.of("jp", "cn", "en", "tw", "kr").contains(t.toLowerCase())) {
+                region = t.toLowerCase();
+            } else if ("main".equalsIgnoreCase(t)) {
+                main = true;
+            } else {
+                try { gameUid = Long.parseLong(t); } catch (NumberFormatException ignored) {}
+            }
+        }
+        if (gameUid == null) {
+            apiClient.sendText(session, msgType, targetId,
+                    "用法：" + commandConfig.getPrefix() + "ickb30 bind <游戏ID> [region] [main]");
+            return;
+        }
+        sekaiService.bind(event.getUserId(), region, 0, gameUid, main);
+        apiClient.sendText(session, msgType, targetId,
+                "已绑定 " + region + " 服游戏ID " + gameUid + (main ? "（主账号）" : ""));
+    }
+
+    /**
+     * 处理状态面板命令 /状态（别名 status，公开）。
+     * 实时采集本机 CPU/内存/系统版本 + OneBot get_version_info 的 NapCat/QQ 版本，
+     * 渲染浅色状态图后发出。渲染走异步线程（chromium 截图耗时数秒，勿卡消息线程）。
+     */
+    private void handleStatus(OneBotEvent event, Session session) {
+        String msgType = event.getMessageType();
+        Long targetId = "group".equals(msgType) ? event.getGroupId() : event.getUserId();
+        CompletableFuture.runAsync(() -> {
+            try {
+                Map<String, String> data = statusCollector.collect();
+                JSONObject v = apiClient.getVersionInfo(session);
+                if (v != null) {
+                    JSONObject vd = v.getJSONObject("data");
+                    if (vd == null) vd = v;
+                    log.info("[Status] get_version_info 实际返回字段: {}", vd.keySet());
+                }
+                data.put("NAPCAT_VERSION", versionField(v, "app_version"));
+                // QQ(客户端/NTQQ) 版本：标准 get_version_info 仅含 app_name/app_version/protocol_version，
+                // 不含 QQ 客户端版本。真正的 QQ 版本来自 NapCat WebUI 后端 GET /api/QQVersion（同一份数据源，
+                // 你 WebUI 截图里也显示「QQ 版本 unknown」，即 proot 下读不到本地 QQ 安装）。
+                // 解析顺序：① 配置了 NapCat WebUI 地址则优先拉取；② 否则试 OneBot 扩展字段；③ 再降级到手动配置；④ unknown。
+                String qqVersion = resolveQqVersion(v);
+                data.put("QQ_VERSION", qqVersion);
+                log.info("[Status] QQ 版本解析结果: {} (WebUI={}, token配置={})", qqVersion,
+                        statusConfig.getNapcatWebuiUrl(),
+                        (statusConfig.getNapcatWebuiToken() != null
+                                && !statusConfig.getNapcatWebuiToken().isBlank()) ? "已配置" : "空");
+
+                // 左上角机器人身份：get_login_info（user_id/nickname）+ QQ 头像接口
+                JSONObject login = apiClient.getLoginInfo(session);
+                JSONObject loginData = login != null && login.getJSONObject("data") != null
+                        ? login.getJSONObject("data") : login;
+                Long botId = loginData != null ? loginData.getLong("user_id") : null;
+                if (botId == null) botId = event.getSelfId();       // 事件自带的 self_id 兜底
+                String botName = loginData != null ? loginData.getString("nickname") : null;
+                data.put("BOT_ID", botId != null ? String.valueOf(botId) : "unknown");
+                data.put("BOT_NAME", botName != null && !botName.isBlank() ? botName : "unknown");
+                if (botId != null) {
+                    // QQ 官方头像接口：直连（NO_PROXY）避免被本地未就绪的代理卡住；
+                    // 依次尝试多个 qlogo 镜像，任一成功即采用；全部失败由渲染器回退 SVG 占位图。
+                    byte[] avatar = null;
+                    for (String host : new String[]{"q1", "q2", "q4"}) {
+                        avatar = imageDownloader.downloadImage(
+                                "https://" + host + ".qlogo.cn/g?b=qq&nk=" + botId + "&s=100",
+                                java.net.Proxy.NO_PROXY);
+                        if (avatar != null && avatar.length > 0) break;
+                    }
+                    if (avatar != null && avatar.length > 0) {
+                        data.put("AVATAR_B64", Base64.getEncoder().encodeToString(avatar));
+                    } else {
+                        log.warn("[Status] 头像下载失败，botId={}，使用占位图", botId);
+                    }
+                }
+
+                byte[] png = statusImageRenderer.render(data);
+                File tmp = new File(imagesConfig.getTempDir(),
+                        "status_" + System.currentTimeMillis() + ".png");
+                try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                    fos.write(png);
+                }
+                boolean sent = apiClient.sendImageBase64(session, msgType, targetId, tmp);
+                if (!sent) {
+                    apiClient.sendText(session, msgType, targetId, "状态图发送超时/失败（可能是单帧过大）");
+                }
+            } catch (Exception e) {
+                log.error("[Status] 状态面板生成异常", e);
+                apiClient.sendText(session, msgType, targetId, "状态面板生成失败：" + e.getMessage());
+            }
+        });
+    }
+
+    /** 从 get_version_info 回包取版本字段（兼容 data 包裹层）；拿不到降级 "unknown" */
+    private static String versionField(JSONObject resp, String... keys) {
+        if (resp == null) return "unknown";
+        JSONObject src = resp.getJSONObject("data");
+        if (src == null) src = resp;
+        for (String k : keys) {
+            String val = src.getString(k);
+            if (val != null && !val.isBlank()) return val;
+        }
+        return "unknown";
+    }
+
+    /**
+     * 解析 QQ(客户端/NTQQ) 版本。优先级：
+     * ① 配置了 NapCat WebUI 地址+token -> POST /api/auth/login 换凭证后 GET /api/base/QQVersion
+     *    （与 WebUI 面板同源，最准，实测返回如 3.2.34-53644）；
+     * ② 否则试 OneBot get_version_info 的扩展字段（标准协议无 QQ 版本，仅个别构建可能带）；
+     * ③ 再降级到手动配置 bot.status.qq-version；④ 最终 unknown。
+     */
+    private String resolveQqVersion(JSONObject versionInfo) {
+        String webui = statusConfig.getNapcatWebuiUrl();
+        if (webui != null && !webui.isBlank()) {
+            try {
+                String ver = fetchNapCatQqVersion(webui, statusConfig.getNapcatWebuiToken());
+                if (ver != null && !ver.isBlank() && !"unknown".equalsIgnoreCase(ver)) {
+                    return ver;
+                }
+                log.info("[Status] NapCat WebUI QQ 版本返回: {}", ver);
+            } catch (Exception e) {
+                log.warn("[Status] 拉取 NapCat WebUI QQ 版本失败: {}", e.getMessage());
+            }
+        }
+        // ② OneBot 扩展字段（个别构建带 qq_version 等）
+        String viaOb = versionField(versionInfo,
+                "qq_version", "qqVersion", "nt_version", "qq_version_str",
+                "client_version", "qq_ver", "ntqq_version", "version");
+        if (!"unknown".equals(viaOb)) return viaOb;
+        // ③ 手动兜底配置
+        String manual = statusConfig.getQqVersion();
+        return (manual != null && !manual.isBlank()) ? manual : "unknown";
+    }
+
+    /**
+     * 从 NapCat WebUI 后端取 QQ 客户端版本（两步，接口不在 OneBot 11 WS 协议内）。
+     *
+     * <p>① POST /api/auth/login 登录换签名凭证：
+     *    body 字段是 {@code hash}，值 = SHA256(原始WebUI token + ".napcat") 的 hex；
+     *    成功返回 {@code {"code":0,"data":{"Credential":"<base64 签名凭证>"}}}。
+     * <p>② GET /api/base/QQVersion，带 {@code Authorization: Bearer <Credential>}：
+     *    返回 {@code {"code":0,"data":"3.2.34-53644","message":"success"}}，data 即版本字符串。
+     *
+     * <p>凭证由 NapCat 用自己的 secretKey 做 HMAC 签名（1 小时有效），bot 端无法自行伪造，
+     * 因此必须走 login 换取。全程 localhost(Proxy.NO_PROXY) 直连、3s 超时；
+     * 任一步失败/非 200/code!=0/无有效 data 均返回 null 由上层降级。
+     */
+    private static String fetchNapCatQqVersion(String baseUrl, String token) throws Exception {
+        if (token == null || token.isBlank()) return null;
+        String u = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
+
+        // ① 登录换凭证。注意 auth 中间件只对精确路径 /auth/login 免鉴权，URL 不能带 query。
+        String hash = sha256Hex(token.trim() + ".napcat");
+        JSONObject loginBody = new JSONObject();
+        loginBody.put("hash", hash);
+        byte[] bodyBytes = loginBody.toJSONString().getBytes(StandardCharsets.UTF_8);
+
+        HttpURLConnection login = (HttpURLConnection) new URL(u + "/api/auth/login")
+                .openConnection(Proxy.NO_PROXY);
+        login.setRequestMethod("POST");
+        login.setDoOutput(true);
+        login.setConnectTimeout(3000);
+        login.setReadTimeout(3000);
+        login.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+        String credential;
+        try {
+            try (OutputStream os = login.getOutputStream()) {
+                os.write(bodyBytes);
+            }
+            if (login.getResponseCode() != 200) return null;
+            JSONObject resp = JSONObject.parseObject(readBody(login));
+            Integer code = resp == null ? null : resp.getInteger("code");
+            if (code == null || code != 0) return null;         // token 错误 / 需要 2FA
+            JSONObject d = resp.getJSONObject("data");
+            credential = d != null ? d.getString("Credential") : null;
+            if (credential == null || credential.isBlank()) return null;
+        } finally {
+            login.disconnect();
+        }
+
+        // ② 用签名凭证查 QQ 版本
+        HttpURLConnection q = (HttpURLConnection) new URL(u + "/api/base/QQVersion")
+                .openConnection(Proxy.NO_PROXY);
+        q.setRequestMethod("GET");
+        q.setConnectTimeout(3000);
+        q.setReadTimeout(3000);
+        q.setRequestProperty("Authorization", "Bearer " + credential);
+        try {
+            if (q.getResponseCode() != 200) return null;
+            JSONObject resp = JSONObject.parseObject(readBody(q));
+            Integer code = resp == null ? null : resp.getInteger("code");
+            if (code == null || code != 0) return null;
+            String data = resp.getString("data");
+            return (data != null && !data.isBlank() && !"unknown".equalsIgnoreCase(data.trim()))
+                    ? data.trim() : null;
+        } finally {
+            q.disconnect();
+        }
+    }
+
+    /** 读取 HttpURLConnection 响应体（UTF-8） */
+    private static String readBody(HttpURLConnection conn) throws Exception {
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader br = new BufferedReader(
+                new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = br.readLine()) != null) sb.append(line);
+        }
+        return sb.toString();
+    }
+
+    /** SHA-256 十六进制（小写） */
+    private static String sha256Hex(String s) throws Exception {
+        byte[] digest = MessageDigest.getInstance("SHA-256")
+                .digest(s.getBytes(StandardCharsets.UTF_8));
+        StringBuilder sb = new StringBuilder(digest.length * 2);
+        for (byte b : digest) sb.append(String.format("%02x", b & 0xff));
+        return sb.toString();
     }
 
     private static boolean isGalleryImage(String name) {
@@ -667,10 +1019,92 @@ public class CommandHandler {
         String reply = aiService.chat(sessionId, event.getMessageType(), event.getUserId(), question, speaker);
 
         if (reply != null && !reply.isEmpty()) {
-            apiClient.sendText(session, event.getMessageType(), targetId, reply);
+            sendAiReply(session, event.getMessageType(), targetId, reply);
         } else {
             apiClient.sendText(session, event.getMessageType(), targetId, "AI暂时没有回复，请稍后再试~");
         }
+    }
+
+    /**
+     * 发送 AI 回复，两条路径：
+     *  1) 真人式分段（优先）：AI 按人格用分隔符标出消息边界 → 按标记拆条，每条间随机停顿，像真人聊天；
+     *  2) 机械切分（兜底）：AI 没用标记但回复超阈值 → 按句子切条，固定间隔发送；
+     *  两条都不满足则一条发出。
+     */
+    private void sendAiReply(Session session, String msgType, Long targetId, String reply) {
+        // 路径1：AI 自己用分隔符标了边界（真人式分段）
+        if (aiConfig.isPersonaSplitEnabled()) {
+            String marker = aiConfig.getPersonaSplitMarker();
+            if (marker != null && !marker.isEmpty() && reply.contains(marker)) {
+                java.util.List<String> personaParts = MessageSplitter.splitByMarker(reply, marker);
+                if (personaParts.size() > 1) {
+                    int min = Math.max(0, aiConfig.getPersonaSplitDelayMinMs());
+                    int max = Math.max(min, aiConfig.getPersonaSplitDelayMaxMs());
+                    log.info("[AI分段-真人] 按标记拆为 {} 条发送，停顿 {}~{}ms", personaParts.size(), min, max);
+                    sendParts(session, msgType, targetId, personaParts, min, max);
+                    return;
+                }
+            }
+        }
+
+        // 路径1.5：AI 没用标记，但按真人习惯用换行分了句 —— 每个非空行单独发一条。
+        // 实测 deepseek-flash 稳定用换行分句却几乎不输出 ⟦BRK⟧ 标记，这是最常见的路径。
+        if (aiConfig.isPersonaSplitEnabled() && reply.contains("\n")) {
+            java.util.List<String> lines = MessageSplitter.splitByNewline(
+                    reply, aiConfig.getReplySegmentMaxLength());
+            if (lines.size() > 1) {
+                int min = Math.max(0, aiConfig.getPersonaSplitDelayMinMs());
+                int max = Math.max(min, aiConfig.getPersonaSplitDelayMaxMs());
+                log.info("[AI分段-换行] 按换行拆为 {} 条发送，停顿 {}~{}ms", lines.size(), min, max);
+                sendParts(session, msgType, targetId, lines, min, max);
+                return;
+            }
+        }
+
+        // 路径2：机械切分兜底（超长回复按句子拆）
+        int maxLen = aiConfig.getReplySegmentMaxLength();
+        boolean shouldSplit = aiConfig.isReplySplitEnabled()
+                && reply.length() > aiConfig.getReplySplitThreshold()
+                && maxLen > 0;
+        if (shouldSplit) {
+            java.util.List<String> parts = MessageSplitter.split(reply, maxLen);
+            if (parts.size() > 1) {
+                int delay = Math.max(0, aiConfig.getReplySegmentDelayMs());
+                log.info("[AI分段-机械] 回复共 {} 字，拆为 {} 段发送，段间隔 {}ms", reply.length(), parts.size(), delay);
+                sendParts(session, msgType, targetId, parts, delay, delay);
+                return;
+            }
+        }
+
+        // 都不满足：一条发出（顺手清掉可能的残留标记）
+        apiClient.sendText(session, msgType, targetId, cleanMarker(reply));
+    }
+
+    /** 按段落依次发送，每段间停顿在 [minDelay, maxDelay] 随机取（min==max 则固定）。 */
+    private void sendParts(Session session, String msgType, Long targetId,
+                           java.util.List<String> parts, int minDelay, int maxDelay) {
+        java.util.Random rnd = new java.util.Random();
+        for (int i = 0; i < parts.size(); i++) {
+            apiClient.sendText(session, msgType, targetId, cleanMarker(parts.get(i)));
+            if (i < parts.size() - 1 && maxDelay > 0) {
+                int delay = minDelay == maxDelay ? maxDelay : minDelay + rnd.nextInt(maxDelay - minDelay + 1);
+                try {
+                    Thread.sleep(delay);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt(); // 恢复中断标志，剩余段继续尽快发出
+                    log.warn("[AI分段] 发送间隔等待被中断，剩余 {} 段将连续发出", parts.size() - i - 1);
+                }
+            }
+        }
+    }
+
+    /** 清掉正文里可能残留的分段标记，避免误发给用户。 */
+    private String cleanMarker(String text) {
+        if (!aiConfig.isPersonaSplitEnabled() || text == null) {
+            return text;
+        }
+        String marker = aiConfig.getPersonaSplitMarker();
+        return MessageSplitter.stripMarker(text, marker);
     }
 
     /**

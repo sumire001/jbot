@@ -84,8 +84,7 @@ const MOCK = {
         imageDownload: { maxSizeMb: 10 },
         imageCompression: { sizeThresholdMb: 3, maxDimension: 1920, jpegQuality: 0.85, skipGif: true },
         gallery: {
-            enabled: false, apiUser: '', apiKey: '', apiUrl: '',
-            cols: 3, rows: 3, width: 512, scale: 2, thumbDim: 256
+            enabled: false, cols: 3, rows: 3, width: 512, scale: 2, thumbDim: 256
         },
         cache: { messageMaxSize: 100 },
         proxy: { enabled: false, type: 'http', host: '', port: 7890, username: '', nonProxyHosts: '' },

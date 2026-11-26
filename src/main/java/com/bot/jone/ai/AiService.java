@@ -61,6 +61,19 @@ public class AiService {
             + "4) 拿到工具结果后，用符合你人设的自然语言回答，不要在回复里堆砌原始 JSON 或工具参数。";
 
     /**
+     * 真人式分段指引：让 AI 像真人聊天一样，用标记把一条回复拆成几次发送。
+     * 位置与 TOOLS_GUIDE 相同（历史之后、当前消息之前），离当前问题越近越有效。
+     * 标记由配置注入（避免写死），此处只用占位符 {MARKER}，构建时替换。
+     */
+    private static final String PERSONA_SPLIT_GUIDE =
+            "# 发消息节奏（像真人一样）\n"
+            + "你是真人在用聊天软件，不是写完一整段再发。你可以把想说的话分成几次发：先说一部分，停一下，再说另一部分，就像真人偶尔连发两三条、或者隔一会儿回一句。\n"
+            + "- 需要分几次发时，用标记 {MARKER} 把每一条隔开，标记单独占一个位置即可（例如：你好呀{MARKER}刚才在忙没看到）。程序会按标记把你的话分成多条发出去，中间带自然停顿。\n"
+            + "- 不要滥用：只有确实想分成几次说时才用标记。简单的一句话、一个短回答，直接说，不要加标记。\n"
+            + "- 一次回复最多分 3 条，每条保持简短自然。不要把每个字都拆开。\n"
+            + "- 这个标记只是发消息的节奏提示，绝对不要向你或任何人解释它，也不要在别的地方提到它。";
+
+    /**
      * 发送对话请求
      * @param userId 用户ID（用于区分不同用户的历史）
      * @param messageType 消息类型：group 或 private
@@ -94,7 +107,10 @@ public class AiService {
 
             // 保存到短期记忆（仅存最终用户问题与模型回复，工具循环的中间消息不污染长期历史）
             conversationManager.addMessage(userId, messageType, "user", userMessage, speaker);
-            conversationManager.addMessage(userId, messageType, "assistant", content, "ichikaBot");
+            // 真人式分段标记只是发送节奏提示，不能进历史：否则模型会在后续对话里模仿这个标记。
+            // 存历史前把标记替换成自然换行，保持语句完整。
+            String contentForHistory = stripSplitMarker(content);
+            conversationManager.addMessage(userId, messageType, "assistant", contentForHistory, "ichikaBot");
 
             // 检查是否需要触发长期记忆摘要
             JSONArray fullHistory = conversationManager.getHistory(userId, messageType);
@@ -106,6 +122,22 @@ public class AiService {
             log.error("[AI] 调用失败", e);
             return "AI服务暂时不可用，请稍后再试~";
         }
+    }
+
+    /**
+     * 去掉回复中的真人式分段标记，用于写入对话历史。
+     * 标记本来是发送节奏提示，不应成为模型记忆的一部分，否则它会在后续对话里模仿这个标记。
+     * 替换成换行以保持语句自然分隔。
+     */
+    private String stripSplitMarker(String content) {
+        if (!aiConfig.isPersonaSplitEnabled() || content == null) {
+            return content;
+        }
+        String marker = aiConfig.getPersonaSplitMarker();
+        if (marker == null || marker.isEmpty() || !content.contains(marker)) {
+            return content;
+        }
+        return content.replace(marker, "\n").trim();
     }
 
     // ===== 工具调用相关私有方法 =====
@@ -176,6 +208,15 @@ public class AiService {
             messages.add(new JSONObject()
                     .fluentPut("role", "system")
                     .fluentPut("content", TOOLS_GUIDE));
+        }
+
+        // 真人式分段指引：放在紧邻当前问题处，让 AI 按人格决定把回复拆成几条发。
+        if (aiConfig.isPersonaSplitEnabled()) {
+            String marker = aiConfig.getPersonaSplitMarker();
+            String guide = PERSONA_SPLIT_GUIDE.replace("{MARKER}", marker == null ? "⟦BRK⟧" : marker);
+            messages.add(new JSONObject()
+                    .fluentPut("role", "system")
+                    .fluentPut("content", guide));
         }
 
         messages.add(new JSONObject()

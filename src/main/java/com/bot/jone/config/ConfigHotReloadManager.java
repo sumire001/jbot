@@ -169,21 +169,10 @@ public class ConfigHotReloadManager {
     }
 
     /**
-     * 更新画廊配置
-     * @param apiUrl / apiUser / apiKey 若为 null 或空则不修改（避免误清空）
+     * 更新画廊配置（渲染复用 B30 本地 Chromium，无外部 API 参数）
      */
-    public void updateGalleryConfig(boolean enabled, String apiUrl, String apiUser, String apiKey,
-                                    int cols, int rows, int width, int scale, int thumbDim) {
+    public void updateGalleryConfig(boolean enabled, int cols, int rows, int width, int scale, int thumbDim) {
         galleryConfig.setEnabled(enabled);
-        if (apiUrl != null && !apiUrl.isEmpty()) {
-            galleryConfig.setApiUrl(apiUrl);
-        }
-        if (apiUser != null && !apiUser.isEmpty()) {
-            galleryConfig.setApiUser(apiUser);
-        }
-        if (apiKey != null && !apiKey.isEmpty()) {
-            galleryConfig.setApiKey(apiKey);
-        }
         galleryConfig.setCols(cols);
         galleryConfig.setRows(rows);
         galleryConfig.setWidth(width);
@@ -191,9 +180,6 @@ public class ConfigHotReloadManager {
         galleryConfig.setThumbDim(thumbDim);
 
         addOrReplaceProperty("bot.gallery.enabled", enabled);
-        if (apiUrl != null && !apiUrl.isEmpty()) addOrReplaceProperty("bot.gallery.api-url", apiUrl);
-        if (apiUser != null && !apiUser.isEmpty()) addOrReplaceProperty("bot.gallery.api-user", apiUser);
-        if (apiKey != null && !apiKey.isEmpty()) addOrReplaceProperty("bot.gallery.api-key", apiKey);
         addOrReplaceProperty("bot.gallery.cols", cols);
         addOrReplaceProperty("bot.gallery.rows", rows);
         addOrReplaceProperty("bot.gallery.width", width);
@@ -202,9 +188,6 @@ public class ConfigHotReloadManager {
 
         Map<String, Object> persist = new LinkedHashMap<>();
         persist.put("bot.gallery.enabled", enabled);
-        if (apiUrl != null && !apiUrl.isEmpty()) persist.put("bot.gallery.api-url", apiUrl);
-        if (apiUser != null && !apiUser.isEmpty()) persist.put("bot.gallery.api-user", apiUser);
-        if (apiKey != null && !apiKey.isEmpty()) persist.put("bot.gallery.api-key", apiKey);
         persist.put("bot.gallery.cols", cols);
         persist.put("bot.gallery.rows", rows);
         persist.put("bot.gallery.width", width);
@@ -212,8 +195,8 @@ public class ConfigHotReloadManager {
         persist.put("bot.gallery.thumb-dim", thumbDim);
         YamlFileUpdater.updateAll(persist);
 
-        log.info("[配置热更新] 画廊: 启用={}, 地址={}, 用户={}, 列={}, 行={}, 宽={}, 比例={}, 缩略={}",
-            enabled, apiUrl, apiUser, cols, rows, width, scale, thumbDim);
+        log.info("[配置热更新] 画廊: 启用={}, 列={}, 行={}, 宽={}, 比例={}, 缩略={}",
+            enabled, cols, rows, width, scale, thumbDim);
     }
 
     /**

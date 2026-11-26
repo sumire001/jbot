@@ -19,6 +19,10 @@ target/
 *.iml
 *.ipr
 *.log
+*.swp
+*.tmp
+*.csv
+
 
 ### NetBeans ###
 /nbproject/private/
