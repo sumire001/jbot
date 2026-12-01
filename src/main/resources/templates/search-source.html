@@ -5,12 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="shortcut icon" type="image/png" href="/favicon.png?v=1">
     <title>搜索源管理 - ichikaBot</title>
-    <link rel="stylesheet" href="/css/theme.css?v=20261124a">
+    <link rel="stylesheet" href="/css/theme.css?v=20261126b">
     <link rel="stylesheet" href="/css/config.css?v=20261031f">
     <!-- Lucide 矢量图标库（defer：并行加载，不阻塞页面渲染） -->
     <script src="/js/lucide.min.js?v=20261031g" defer></script>
     <script src="/js/app.js?v=20261124a"></script>
     <script src="/js/theme.js?v=20261031"></script>
+    <script src="/js/night-sky.js?v=20261126g"></script>
 </head>
 <body>
     <aside class="sidebar" id="sidebar">
@@ -80,7 +81,7 @@
             <span class="topbar-title">ichikaBot</span>
         </div>
         <div class="topbar-actions">
-            <button class="btn btn-secondary btn-sm" onclick="handleLogout()">登出</button>
+            <button class="btn btn-secondary btn-sm" onclick="handleLogout()"><i data-lucide="log-out"></i> 登出</button>
         </div>
     </header>
 
@@ -255,15 +256,6 @@
     </script>
 </main>
 
-    <nav class="bottom-nav">
-        <div class="bottom-nav-items">
-            <a href="/" class="bottom-nav-item"><i data-lucide="layout-dashboard" class="nav-icon"></i><span>概览</span></a>
-            <a href="/logs-page" class="bottom-nav-item"><i data-lucide="scroll-text" class="nav-icon"></i><span>日志</span></a>
-            <a href="/memes-page" class="bottom-nav-item"><i data-lucide="image" class="nav-icon"></i><span>表情</span></a>
-            <a href="/batch-upload-page" class="bottom-nav-item"><i data-lucide="upload" class="nav-icon"></i><span>上传</span></a>
-            <a href="/general-settings-page" class="bottom-nav-item"><i data-lucide="settings" class="nav-icon"></i><span>设置</span></a>
-        </div>
-    </nav>
 
     <div class="toast-container" id="toast-container"></div>
 

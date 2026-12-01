@@ -41,7 +41,10 @@ public class WebMvcConfig implements WebMvcConfigurer {
                 .addPathPatterns("/**")
                 .excludePathPatterns(
                         "/static/**",
+                        "/js/**",
+                        "/css/**",
                         "/favicon.ico",
+                        "/favicon.png",
                         "/actuator/**"
                 );
     }

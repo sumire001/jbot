@@ -5,6 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="shortcut icon" type="image/png" href="/favicon.png?v=1">
     <title>登录 - ichikaBot</title>
+    <script>
+        /* 主题跟随主后台（localStorage: jone_theme），渲染前先设好避免闪白；默认暗色 */
+        try {
+            var __t = localStorage.getItem('jone_theme');
+            if (__t !== 'light') __t = 'dark';
+            document.documentElement.setAttribute('data-theme', __t);
+        } catch (e) {
+            document.documentElement.setAttribute('data-theme', 'dark');
+        }
+    </script>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         :root {
@@ -64,6 +74,14 @@
             mask-image: radial-gradient(circle at var(--mx) var(--my), #000 0%, transparent 78%);
             pointer-events: none;
         }
+        /* 暗色星空画布：位于毛玻璃纹理层与登录卡片之间 */
+        #night-sky {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+        }
+
         .login-container {
             width: 100%;
             max-width: 400px;
@@ -124,7 +142,7 @@
         /* 仅在未输入时鼠标悬停给一点美化 */
         .form-input:hover:not(:focus) {
             border-color: var(--accent-border);
-            background: rgba(35, 42, 59, 0.9);
+            background: var(--bg-tertiary);
             box-shadow: 0 0 0 3px var(--accent-soft);
         }
         .form-input::placeholder { color: var(--text-secondary); }
@@ -173,6 +191,63 @@
             .logo-title { font-size: 20px; }
             .card-title { font-size: 18px; }
         }
+
+        /* ==================== 主题切换按钮（卡片右上角）==================== */
+        .theme-toggle {
+            position: absolute;
+            top: 18px;
+            right: 18px;
+            z-index: 2;
+            width: 36px;
+            height: 36px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid var(--border-color);
+            border-radius: 50%;
+            background: var(--bg-tertiary);
+            color: var(--text-secondary);
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .theme-toggle:hover {
+            color: var(--accent);
+            border-color: var(--accent-border);
+            background: var(--accent-soft);
+        }
+        .theme-toggle svg { width: 18px; height: 18px; }
+        /* 暗色显示太阳（点击进入浅色），浅色显示月亮（点击进入暗色） */
+        .theme-toggle .icon-sun { display: none; }
+        .theme-toggle .icon-moon { display: block; }
+        :root[data-theme="dark"] .theme-toggle .icon-sun { display: block; }
+        :root[data-theme="dark"] .theme-toggle .icon-moon { display: none; }
+
+        /* ==================== 浅色主题覆盖（与主后台视觉一致）==================== */
+        :root[data-theme="light"] {
+            --bg-body: #eef1f6;
+            --bg-card-glass: rgba(255, 255, 255, 0.62);
+            --bg-tertiary: #f1f5f9;
+            --border-color: #e2e8f0;
+            --text-primary: #111827;
+            --text-secondary: #64748b;
+        }
+        :root[data-theme="light"] body::before {
+            background:
+                radial-gradient(circle at var(--mx) var(--my), rgba(59, 130, 246, 0.16) 0%, transparent 34%),
+                radial-gradient(circle at var(--mx2) var(--my2), rgba(96, 165, 250, 0.12) 0%, transparent 38%);
+        }
+        :root[data-theme="light"] body::after {
+            background-image:
+                linear-gradient(rgba(15, 23, 42, 0.05) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(15, 23, 42, 0.05) 1px, transparent 1px);
+        }
+        :root[data-theme="light"] .card {
+            border-color: rgba(255, 255, 255, 0.8);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 16px 40px rgba(15, 23, 42, 0.10);
+        }
+        :root[data-theme="light"] .form-input:hover:not(:focus) {
+            background: rgba(255, 255, 255, 0.92);
+        }
     </style>
 </head>
 <body>
@@ -184,6 +259,10 @@
         </div>
 
         <div class="card">
+            <button type="button" id="theme-toggle" class="theme-toggle" aria-label="切换主题" title="切换暗色/浅色">
+                <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+                <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+            </button>
             <div class="card-header">
                 <div class="card-title" id="card-title">欢迎使用</div>
                 <div class="card-desc" id="card-desc">输入密码继续</div>
@@ -207,6 +286,18 @@
     </div>
 
     <script>
+        // 主题切换按钮：暗⇄浅，写入 localStorage 与主后台（ThemeManager）共用同一 key
+        (() => {
+            const toggle = document.getElementById('theme-toggle');
+            if (!toggle) return;
+            toggle.addEventListener('click', () => {
+                const cur = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+                const next = cur === 'light' ? 'dark' : 'light';
+                document.documentElement.setAttribute('data-theme', next);
+                try { localStorage.setItem('jone_theme', next); } catch (e) { /* 隐私模式忽略 */ }
+            });
+        })();
+
         // 背景光斑跟随鼠标：主光斑跟随，副光斑反向呼应，网格显现范围同步
         (() => {
             const root = document.documentElement.style;
@@ -363,5 +454,6 @@
 
         checkAuthStatus();
     </script>
+    <script src="/js/night-sky.js?v=20261126g"></script>
 </body>
 </html>
