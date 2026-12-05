@@ -25,6 +25,55 @@
         setTimeout(function () { t.remove(); }, 3000);
     };
 
+
+    /* ===================== 多级菜单展开/收起 ===================== */
+    window.NavTree = {
+        key: function (name) { return 'jone_nav_' + name; },
+
+        setOpen: function (group, open, remember) {
+            if (!group) return;
+            group.classList.toggle('open', !!open);
+            var btn = group.querySelector('.nav-parent');
+            if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            if (remember) {
+                try { localStorage.setItem(this.key(group.dataset.group), open ? '1' : '0'); } catch (e) {}
+            }
+        },
+
+        toggle: function (name) {
+            var group = document.querySelector('.nav-group[data-group="' + name + '"]');
+            if (!group) return;
+            this.setOpen(group, !group.classList.contains('open'), true);
+        },
+
+        init: function () {
+            var self = this;
+            document.querySelectorAll('.nav-group').forEach(function (group) {
+                if (group.classList.contains('has-active')) {
+                    self.setOpen(group, true, false);
+                } else {
+                    var saved = null;
+                    try { saved = localStorage.getItem(self.key(group.dataset.group)); } catch (e) {}
+                    self.setOpen(group, saved === '1', false);
+                }
+            });
+        },
+
+        sync: function () {
+            var self = this;
+            document.querySelectorAll('.nav-group').forEach(function (group) {
+                var active = group.querySelector('.nav-item.active');
+                if (active) {
+                    self.setOpen(group, true, true);
+                } else if (!group.dataset.userClosed) {
+                    var saved = null;
+                    try { saved = localStorage.getItem(self.key(group.dataset.group)); } catch (e) {}
+                    self.setOpen(group, saved === '1', false);
+                }
+            });
+        }
+    };
+
     window.handleLogout = async function () {
         try {
             var res = await fetch('/api/auth/logout', { method: 'POST' });
@@ -85,6 +134,7 @@
             if (elUrl.pathname === url.pathname) el.classList.add('active');
             else el.classList.remove('active');
         });
+        if (window.NavTree) window.NavTree.sync();
     }
 
     async function navigate(path, opts) {
@@ -193,10 +243,14 @@
         window.addEventListener('popstate', onPopState);
     }
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initRouter);
-    } else {
+    function initAll() {
+        if (window.NavTree) window.NavTree.init();
         initRouter();
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initAll);
+    } else {
+        initAll();
     }
 })();
 

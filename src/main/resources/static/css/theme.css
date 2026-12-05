@@ -302,6 +302,57 @@ button:focus-visible,
     font-weight: 600;
 }
 
+
+/* ============ 多级菜单：一级可展开项 + 子菜单 ============ */
+.nav-group { margin-top: 8px; }
+
+.nav-parent {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 10px 20px;
+    color: var(--sidebar-text);
+    font-size: 14px;
+    font-weight: 500;
+    font-family: inherit;
+    text-align: left;
+    background: none;
+    border: none;
+    border-left: 3px solid transparent;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.nav-parent:hover { background: var(--sidebar-hover); color: var(--sidebar-text-active); }
+.nav-parent .nav-caret { margin-left: auto; width: 16px; height: 16px; opacity: 0.7; transition: transform 0.2s; }
+.nav-group.open .nav-caret { transform: rotate(180deg); }
+.nav-group.has-active > .nav-parent { color: var(--sidebar-text-active); }
+.nav-group.has-active > .nav-parent .nav-icon { color: var(--accent); opacity: 1; }
+
+.nav-children { display: none; }
+.nav-group.open .nav-children { display: block; }
+
+.nav-item.child {
+    padding-left: 51px;
+    font-size: 13px;
+    font-weight: 400;
+    position: relative;
+}
+.nav-item.child::before {
+    content: '';
+    position: absolute;
+    left: 31px;
+    top: 50%;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--sidebar-group-title);
+    transform: translateY(-50%);
+}
+.nav-item.child.active::before { background: var(--accent); }
+.nav-item.child .nav-icon { width: 14px; height: 14px; }
+
 /* Lucide 图标统一样式 */
 .nav-icon {
     width: 18px;

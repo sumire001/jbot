@@ -205,6 +205,15 @@ bot:
     password:                  # 代理认证密码
     non-proxy-hosts: localhost|127.0.0.1|api.deepseek.com  # 不走代理的主机(|分隔，支持 *.domain)
 
+  # 向量模型 API（OpenAI 兼容 embeddings）；WebUI「AI 模型配置 → 向量模型」可热更新
+  embedding:
+    enabled: false
+    api-key:
+    api-url: https://dashscope.aliyuncs.com/compatible-mode/v1  # base 地址，调用方再拼 /embeddings
+    model: text-embedding-v3
+    dimensions: 1024
+    timeout-seconds: 60
+
   # 本地模型管理（嵌入/重排）：本地优先 + 缺失可选自动下载（魔搭 ModelScope）
   models:
     auto-download-enabled: false   # 全局：模型文件缺失时是否自动联网拉取；false=只本地优先，缺失仅降级

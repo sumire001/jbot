@@ -38,6 +38,12 @@ public class ConfigController {
     private AiConfig aiConfig;
 
     @Autowired
+    private com.bot.jone.ai.VisionConfig visionConfig;
+
+    @Autowired
+    private com.bot.jone.config.EmbeddingConfig embeddingConfig;
+
+    @Autowired
     private PromptManager promptManager;
 
     @Autowired
@@ -60,6 +66,9 @@ public class ConfigController {
 
     @Autowired
     private com.bot.jone.config.ModelManager modelManager;
+
+    @Autowired
+    private com.bot.jone.config.ModelProfileManager modelProfileManager;
 
     @Autowired
     private com.bot.jone.config.BaikeConfig baikeConfig;
@@ -106,6 +115,28 @@ public class ConfigController {
         }
         ai.put("systemPrompt", currentPrompt);
         result.put("ai", ai);
+
+        // 视觉模型配置（识图专用，字段与 AI 配置对齐）
+        Map<String, Object> vision = new HashMap<>();
+        vision.put("enabled", visionConfig.isEnabled());
+        vision.put("apiKey", visionConfig.getApiKey());
+        vision.put("apiUrl", visionConfig.getApiUrl());
+        vision.put("model", visionConfig.getModel());
+        vision.put("maxTokens", visionConfig.getMaxTokens());
+        vision.put("temperature", visionConfig.getTemperature());
+        vision.put("timeoutSeconds", visionConfig.getTimeoutSeconds());
+        vision.put("maxImages", visionConfig.getMaxImages());
+        result.put("vision", vision);
+
+        // 向量模型配置（OpenAI 兼容 embeddings 接口）
+        Map<String, Object> embedding = new HashMap<>();
+        embedding.put("enabled", embeddingConfig.isEnabled());
+        embedding.put("apiKey", embeddingConfig.getApiKey());
+        embedding.put("apiUrl", embeddingConfig.getApiUrl());
+        embedding.put("model", embeddingConfig.getModel());
+        embedding.put("dimensions", embeddingConfig.getDimensions());
+        embedding.put("timeoutSeconds", embeddingConfig.getTimeoutSeconds());
+        result.put("embedding", embedding);
 
         // 画廊配置
         Map<String, Object> gallery = new HashMap<>();
@@ -325,6 +356,121 @@ public class ConfigController {
             result.put("message", "配置已更新并持久化");
         } catch (Exception e) {
             log.error("更新配置失败", e);
+            result.put("success", false);
+            result.put("message", e.getMessage());
+        }
+        return result;
+    }
+
+    /**
+     * 更新视觉模型配置（识图专用）。字段与 /ai 保持一致，额外含 maxImages。
+     * @param apiKey API Key，留空则不修改
+     */
+    @PostMapping("/vision")
+    public Map<String, Object> updateVision(
+            @RequestParam boolean enabled,
+            @RequestParam(required = false) String apiKey,
+            @RequestParam(required = false) String apiUrl,
+            @RequestParam String model,
+            @RequestParam int maxTokens,
+            @RequestParam double temperature,
+            @RequestParam int timeoutSeconds,
+            @RequestParam int maxImages) {
+        Map<String, Object> result = new HashMap<>();
+        try {
+            if (maxTokens < 100 || maxTokens > 8000) {
+                result.put("success", false);
+                result.put("message", "maxTokens必须在100-8000之间");
+                return result;
+            }
+            if (temperature < 0 || temperature > 2) {
+                result.put("success", false);
+                result.put("message", "temperature必须在0-2之间");
+                return result;
+            }
+            if (timeoutSeconds < 5 || timeoutSeconds > 300) {
+                result.put("success", false);
+                result.put("message", "timeout必须在5-300秒之间");
+                return result;
+            }
+            if (maxImages < 1 || maxImages > 9) {
+                result.put("success", false);
+                result.put("message", "识图数量必须在1-9之间");
+                return result;
+            }
+            hotReloadManager.updateVisionConfig(enabled, apiKey, apiUrl, model,
+                    maxTokens, temperature, timeoutSeconds, maxImages);
+            result.put("success", true);
+            result.put("message", "视觉模型配置已更新并持久化");
+        } catch (Exception e) {
+            log.error("更新视觉模型配置失败", e);
+            result.put("success", false);
+            result.put("message", e.getMessage());
+        }
+        return result;
+    }
+
+    /**
+     * 模型配置列表：文本 / 视觉 / 向量三类，每类只能启用一个。
+     */
+    @GetMapping("/model-profiles")
+    public Map<String, Object> getModelProfiles() {
+        Map<String, Object> result = new HashMap<>();
+        try {
+            result.put("success", true);
+            result.put("profiles", modelProfileManager.getAll());
+        } catch (Exception e) {
+            log.error("获取模型配置列表失败", e);
+            result.put("success", false);
+            result.put("message", e.getMessage());
+        }
+        return result;
+    }
+
+    /** 新增或更新一个模型配置；enabled=true 时自动停用同类其他配置并立即生效。 */
+    @PostMapping("/model-profiles/{type}")
+    public Map<String, Object> saveModelProfile(@PathVariable String type,
+                                                @RequestBody Map<String, Object> body) {
+        Map<String, Object> result = new HashMap<>();
+        try {
+            Map<String, Object> saved = modelProfileManager.save(type, body);
+            result.put("success", true);
+            result.put("profile", saved);
+            result.put("message", "模型配置已保存" + (Boolean.TRUE.equals(saved.get("enabled")) ? "并启用" : ""));
+        } catch (Exception e) {
+            log.error("保存模型配置失败: {}", type, e);
+            result.put("success", false);
+            result.put("message", e.getMessage());
+        }
+        return result;
+    }
+
+    /** 删除一个模型配置；若删除的是当前启用项，自动关闭对应能力。 */
+    @DeleteMapping("/model-profiles/{type}/{id}")
+    public Map<String, Object> deleteModelProfile(@PathVariable String type, @PathVariable String id) {
+        Map<String, Object> result = new HashMap<>();
+        try {
+            modelProfileManager.delete(type, id);
+            result.put("success", true);
+            result.put("message", "模型配置已删除");
+        } catch (Exception e) {
+            log.error("删除模型配置失败: {}/{}", type, id, e);
+            result.put("success", false);
+            result.put("message", e.getMessage());
+        }
+        return result;
+    }
+
+    /** 启用指定配置；同类其他配置自动停用。 */
+    @PostMapping("/model-profiles/{type}/{id}/enable")
+    public Map<String, Object> enableModelProfile(@PathVariable String type, @PathVariable String id) {
+        Map<String, Object> result = new HashMap<>();
+        try {
+            result.put("success", true);
+            result.put("profile", modelProfileManager.enable(type, id));
+            result.put("message", "模型配置已启用并热生效");
+        } catch (Exception e) {
+            log.error("启用模型配置失败: {}/{}", type, id, e);
             result.put("success", false);
             result.put("message", e.getMessage());
         }
@@ -576,6 +722,86 @@ public class ConfigController {
     /**
      * 获取模型管理状态：已配置模型（含本地就绪状态/缺失文件） + 可下载模型目录。
      */
+    /**
+     * 查询 OpenAI 兼容接口下的可用模型列表（/models 端点）。
+     * 供「AI 模型配置」页的模型下拉框使用：前端传入 apiUrl（base 或完整 completions 地址均可）与可选 apiKey。
+     */
+    @PostMapping("/remote-models")
+    public Map<String, Object> fetchRemoteModels(@RequestBody Map<String, String> body) {
+        Map<String, Object> result = new HashMap<>();
+        String apiUrl = body.getOrDefault("url", "").trim();
+        String apiKey = body.getOrDefault("key", "").trim();
+        if (apiUrl.isEmpty()) {
+            result.put("success", false);
+            result.put("message", "请先填写 API URL");
+            return result;
+        }
+        try {
+            // 推导 /models 端点：兼容「base 地址」与「完整 chat/completions 地址」两种填法
+            String base = apiUrl;
+            if (base.endsWith("/")) {
+                base = base.substring(0, base.length() - 1);
+            }
+            if (base.endsWith("/chat/completions")) {
+                base = base.substring(0, base.length() - "/chat/completions".length());
+            }
+            if (base.endsWith("/embeddings")) {
+                base = base.substring(0, base.length() - "/embeddings".length());
+            }
+            java.net.URI uri = java.net.URI.create(base);
+            String path = uri.getPath();
+            // 无路径（如 https://api.deepseek.com）→ /v1/models；有路径（如 .../compatible-mode/v1）→ /models
+            String modelsUrl = (path == null || path.isEmpty()) ? base + "/v1/models" : base + "/models";
+
+            java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(modelsUrl).openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(15000);
+            if (!apiKey.isEmpty()) {
+                conn.setRequestProperty("Authorization", "Bearer " + apiKey);
+            }
+            int code = conn.getResponseCode();
+            java.io.InputStream in = code == 200 ? conn.getInputStream() : conn.getErrorStream();
+            StringBuilder resp = new StringBuilder();
+            if (in != null) {
+                try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                        new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        resp.append(line);
+                    }
+                }
+            }
+            if (code != 200) {
+                String detail = resp.length() > 200 ? resp.substring(0, 200) + "…" : resp.toString();
+                result.put("success", false);
+                result.put("message", "HTTP " + code + " · " + detail);
+                result.put("endpoint", modelsUrl);
+                return result;
+            }
+            com.alibaba.fastjson2.JSONObject json = com.alibaba.fastjson2.JSONObject.parseObject(resp.toString());
+            com.alibaba.fastjson2.JSONArray data = json == null ? null : json.getJSONArray("data");
+            List<String> models = new ArrayList<>();
+            if (data != null) {
+                for (int i = 0; i < data.size(); i++) {
+                    String id = data.getJSONObject(i).getString("id");
+                    if (id != null && !id.isEmpty()) {
+                        models.add(id);
+                    }
+                }
+            }
+            java.util.Collections.sort(models, String.CASE_INSENSITIVE_ORDER);
+            result.put("success", true);
+            result.put("models", models);
+            result.put("endpoint", modelsUrl);
+        } catch (Exception e) {
+            log.error("查询远程模型列表失败: {}", e.getMessage());
+            result.put("success", false);
+            result.put("message", e.getClass().getSimpleName() + ": " + e.getMessage());
+        }
+        return result;
+    }
+
     @GetMapping("/models")
     public Map<String, Object> getModels() {
         Map<String, Object> result = new HashMap<>();

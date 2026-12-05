@@ -34,7 +34,10 @@ import java.net.Proxy;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
@@ -76,6 +79,9 @@ public class CommandHandler {
 
     @Autowired
     private AiConfig aiConfig;
+
+    @Autowired
+    private com.bot.jone.ai.VisionConfig visionConfig;
 
     @Autowired
     private com.bot.jone.ai.ConversationManager conversationManager;
@@ -122,9 +128,10 @@ public class CommandHandler {
         boolean isPrivate = !"group".equals(event.getMessageType());
         if (isPrivate) {
             if (!commandConfig.hasPrefix(content)) {
-                if (aiConfig.isEnabled()) {
-                    String question = buildAiQuestion(event, session);
-                    handleAiChat(event, session, question);
+                if (aiConfig.isEnabled() || (visionConfig.isEnabled() && hasImageSegment(event.getMessage()))) {
+                    List<String> imageRefs = new ArrayList<>();
+                    String question = buildAiQuestion(event, session, imageRefs);
+                    handleAiChat(event, session, question, imageRefs);
                 }
                 return;
             }
@@ -132,11 +139,12 @@ public class CommandHandler {
         } else {
             // 群聊：优先处理 @机器人（AI聊天，不需要命令前缀）
             if (isAtBot(event)) {
-                if (!aiConfig.isEnabled()) {
+                if (!aiConfig.isEnabled() && !(visionConfig.isEnabled() && hasImageSegment(event.getMessage()))) {
                     return;
                 }
-                String question = buildAiQuestion(event, session);
-                handleAiChat(event, session, question);
+                List<String> imageRefs = new ArrayList<>();
+                String question = buildAiQuestion(event, session, imageRefs);
+                handleAiChat(event, session, question, imageRefs);
                 return;
             }
         }
@@ -885,6 +893,11 @@ public class CommandHandler {
      * @return 提问文本（已 trim）
      */
     private String buildAiQuestion(OneBotEvent event, Session session) {
+        return buildAiQuestion(event, session, null);
+    }
+
+    /** 与旧版同逻辑，额外把顶层/转发/引用中的图片引用按出现顺序收集到 imageRefs。 */
+    private String buildAiQuestion(OneBotEvent event, Session session, List<String> imageRefs) {
         JSONArray messageArray = event.getMessage();
         if (messageArray == null || messageArray.isEmpty()) {
             return "";
@@ -908,7 +921,7 @@ public class CommandHandler {
             if ("reply".equals(type) && data != null) {
                 Integer repliedId = data.getInteger("id");
                 if (repliedId != null) {
-                    String ctx = resolveReplyContext(repliedId, session);
+                    String ctx = resolveReplyContext(repliedId, session, imageRefs);
                     if (!ctx.isEmpty()) {
                         replyCtx.append("【被引用的消息】\n").append(ctx).append("\n【/被引用的消息】\n");
                     }
@@ -938,12 +951,12 @@ public class CommandHandler {
                 // 合并转发：递归展平（含嵌套转发），让 AI 真正"读得到"转发内容
                 String id = data.getString("id");
                 if (forwardResolver != null) {
-                    sb.append(forwardResolver.resolveForward(id, session));
+                    sb.append(forwardResolver.resolveForward(id, session, imageRefs));
                 } else {
                     sb.append("[合并转发]");
                 }
             } else if ("image".equals(type)) {
-                sb.append("[图片]");
+                appendImageRef(data, imageRefs, sb);
             }
         }
 
@@ -965,6 +978,10 @@ public class CommandHandler {
      * @return 可读文本（已 trim），无内容或失败时为空串
      */
     private String resolveReplyContext(Integer repliedId, Session session) {
+        return resolveReplyContext(repliedId, session, null);
+    }
+
+    private String resolveReplyContext(Integer repliedId, Session session, List<String> imageRefs) {
         JSONObject msgResp = null;
 
         // 1) 本地缓存快路（缓存只存图片消息；纯转发一般不在缓存，但零网络开销，聊胜于无）
@@ -994,34 +1011,107 @@ public class CommandHandler {
         if (msg == null) return "";
 
         // 3) 统一展平（被引用消息本身可能就是合并转发，或正文中再嵌套转发）
-        String resolved = forwardResolver.resolveSegments(msg, session);
+        String resolved = forwardResolver.resolveSegments(msg, session, imageRefs);
         return resolved == null ? "" : resolved.trim();
     }
 
     /**
-     * 处理AI聊天命令
-     * 格式: ai: 问题内容
+     * 处理 AI 聊天：有图且视觉模型启用时走识图，否则保持原文本模型路径。
+     * 识图失败会自动降级回文本模型，不会因为视觉 API 抽风就沉默。
+     *
+     * @param imageRefs 从顶层消息/合并转发/引用消息中收集到的图片引用（url 或 file）
      */
-    private void handleAiChat(OneBotEvent event, Session session, String question) {
-        if (question == null || question.trim().isEmpty()) {
-            apiClient.sendText(session, event.getMessageType(),
-                "group".equals(event.getMessageType()) ? event.getGroupId() : event.getUserId(),
-                "...");
-            return;
-        }
-
+    private void handleAiChat(OneBotEvent event, Session session, String question, List<String> imageRefs) {
         Long sessionId = "group".equals(event.getMessageType()) ? event.getGroupId() : event.getUserId();
         Long targetId = sessionId;
-
         String speaker = resolveSpeaker(event);
 
-        // 调用AI服务获取回复（传入sessionId用于区分群聊/私聊上下文）
-        String reply = aiService.chat(sessionId, event.getMessageType(), event.getUserId(), question, speaker);
+        List<String> dataUrls = null;
+        if (visionConfig.isEnabled() && imageRefs != null && !imageRefs.isEmpty()) {
+            dataUrls = toVisionDataUrls(imageRefs, session);
+        }
+
+        String reply = null;
+        if (dataUrls != null && !dataUrls.isEmpty()) {
+            // 纯图片没有文字时给一个默认问句，否则 handleAiChat 会在空问题处直接返回 "..."
+            String visualQuestion = (question == null || question.trim().isEmpty())
+                    ? "看看这张图片，说说内容" : question;
+            reply = aiService.chatWithImages(sessionId, event.getMessageType(), event.getUserId(),
+                    visualQuestion, speaker, dataUrls);
+        }
+
+        if (reply == null || reply.isEmpty()) {
+            if (question == null || question.trim().isEmpty()) {
+                apiClient.sendText(session, event.getMessageType(),
+                    "group".equals(event.getMessageType()) ? event.getGroupId() : event.getUserId(),
+                    "...");
+                return;
+            }
+            reply = aiService.chat(sessionId, event.getMessageType(), event.getUserId(), question, speaker);
+        }
 
         if (reply != null && !reply.isEmpty()) {
             sendAiReply(session, event.getMessageType(), targetId, reply);
         } else {
             apiClient.sendText(session, event.getMessageType(), targetId, "AI暂时没有回复，请稍后再试~");
+        }
+    }
+
+    /**
+     * 把消息里的图片引用转成视觉模型可直接吃的 data URL。
+     * 下载优先级：base64:// 直解 → data.url HTTP 下载 → get_image API 回退。
+     * 按 file 去重、按 vision.max-images 截断，单张下载大小沿用 images.download.max-size-mb。
+     */
+    private List<String> toVisionDataUrls(List<String> refs, Session session) {
+        List<String> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        int max = Math.max(1, visionConfig.getMaxImages());
+        for (String ref : refs) {
+            if (out.size() >= max) break;
+            if (ref == null || ref.isEmpty() || !seen.add(ref)) continue;
+            byte[] bytes = null;
+            String extFromUrl = null;
+            try {
+                if (ref.startsWith("base64://")) {
+                    bytes = Base64.getDecoder().decode(ref.substring("base64://".length()));
+                } else if (ref.startsWith("http://") || ref.startsWith("https://")) {
+                    extFromUrl = imageDownloader.extractExtension(ref);
+                    bytes = imageDownloader.downloadImage(ref);
+                }
+                if ((bytes == null || bytes.length == 0) && session != null) {
+                    JSONObject resp = apiClient.getImage(session, ref);
+                    JSONObject d = resp == null ? null : resp.getJSONObject("data");
+                    String f = d == null ? null : d.getString("file");
+                    if (f != null && f.startsWith("base64://")) {
+                        bytes = Base64.getDecoder().decode(f.substring("base64://".length()));
+                    }
+                }
+                if (bytes == null || bytes.length == 0) {
+                    log.warn("[视觉] 图片获取失败，跳过: {}", ref);
+                    continue;
+                }
+                String ext = imageDownloader.detectImageExtension(bytes);
+                if (ext == null) ext = extFromUrl;
+                if (ext == null) ext = "jpg";
+                String mime = "image/" + ("jpg".equals(ext) ? "jpeg" : ext);
+                out.add("data:" + mime + ";base64," + Base64.getEncoder().encodeToString(bytes));
+                log.info("[视觉] 图片就绪: {} bytes, mime={}", bytes.length, mime);
+            } catch (Exception e) {
+                log.warn("[视觉] 图片处理失败: {}, {}", ref, e.getMessage());
+            }
+        }
+        return out;
+    }
+
+    /** 记录图片引用并写 [图片N] 标记，与视觉模型收到的图片顺序一一对应 */
+    private static void appendImageRef(JSONObject data, List<String> images, StringBuilder sb) {
+        String ref = data == null ? null : data.getString("url");
+        if ((ref == null || ref.isEmpty()) && data != null) ref = data.getString("file");
+        if (images != null && ref != null && !ref.isEmpty() && images.size() < 20) {
+            images.add(ref);
+            sb.append("[图片").append(images.size()).append("]");
+        } else {
+            sb.append("[图片]");
         }
     }
 
@@ -1567,6 +1657,16 @@ public class CommandHandler {
         return null;
     }
     
+    /** 文本模型关闭时，仅当消息本身带图才允许视觉模型接管（保持"关 AI 就不聊天"的语义） */
+    private static boolean hasImageSegment(JSONArray messageArray) {
+        if (messageArray == null) return false;
+        for (int i = 0; i < messageArray.size(); i++) {
+            JSONObject seg = messageArray.getJSONObject(i);
+            if (seg != null && "image".equals(seg.getString("type"))) return true;
+        }
+        return false;
+    }
+
     /**
      * 从消息数组中提取图片 URL
      * @param messageArray 消息数组

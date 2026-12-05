@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import javax.websocket.Session;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -54,9 +55,19 @@ public class ForwardMessageResolver {
      * @return 形如 "\n【发送者A】文本内容\n【发送者B】…" 的可读文本
      */
     public String resolveForward(String id, Session session) {
+        return resolveForward(id, session, null);
+    }
+
+    /**
+     * 解析合并转发，同时按 node 顺序收集图片引用（url / file）。
+     *
+     * @param images 非 null 时收集图片引用；文本中用 [图片N] 标记与列表下标一一对应。
+     *               为 null 时行为与旧版一致（仅输出 [图片] 占位符）。
+     */
+    public String resolveForward(String id, Session session, List<String> images) {
         StringBuilder sb = new StringBuilder();
         int[] counter = {0}; // 用数组以便在递归中共享累计计数
-        flattenForward(id, session, 0, counter, sb);
+        flattenForward(id, session, 0, counter, sb, images);
         return sb.toString();
     }
 
@@ -70,14 +81,19 @@ public class ForwardMessageResolver {
      * @return 可读文本
      */
     public String resolveSegments(JSONArray segments, Session session) {
+        return resolveSegments(segments, session, null);
+    }
+
+    /** 展平 segment 数组并收集图片引用；images 为 null 时保持旧行为。 */
+    public String resolveSegments(JSONArray segments, Session session, List<String> images) {
         StringBuilder sb = new StringBuilder();
         int[] counter = {0};
-        flattenSegments(segments, session, 0, counter, sb);
+        flattenSegments(segments, session, 0, counter, sb, images);
         return sb.toString();
     }
 
     /** 递归：按 forward id 拉取内容并展平其下所有 node */
-    private void flattenForward(String id, Session session, int depth, int[] counter, StringBuilder sb) {
+    private void flattenForward(String id, Session session, int depth, int[] counter, StringBuilder sb, List<String> images) {
         if (id == null || id.isEmpty()) {
             sb.append("[合并转发无id]");
             return;
@@ -137,10 +153,10 @@ public class ForwardMessageResolver {
             if (msg == null) msg = node.get("message");
             StringBuilder nodeSb = new StringBuilder();
             if (msg instanceof JSONArray) {
-                flattenSegments((JSONArray) msg, session, depth + 1, counter, nodeSb);
+                flattenSegments((JSONArray) msg, session, depth + 1, counter, nodeSb, images);
             } else if (msg instanceof String) {
                 // LLOneBot 偶尔把 node 正文以 CQ 码字符串形式返回
-                appendCqString((String) msg, session, depth + 1, counter, nodeSb);
+                appendCqString((String) msg, session, depth + 1, counter, nodeSb, images);
             }
 
             // 节点正文为空：记录原始 node 结构，便于排查（如客户端未序列化正文 / 内容为图片被剥离）
@@ -154,7 +170,7 @@ public class ForwardMessageResolver {
     }
 
     /** 递归：展平一组 segment（遇到 forward 段再下钻一层） */
-    private void flattenSegments(JSONArray segments, Session session, int depth, int[] counter, StringBuilder sb) {
+    private void flattenSegments(JSONArray segments, Session session, int depth, int[] counter, StringBuilder sb, List<String> images) {
         if (segments == null) return;
         for (int i = 0; i < segments.size(); i++) {
             JSONObject seg = segments.getJSONObject(i);
@@ -166,7 +182,7 @@ public class ForwardMessageResolver {
             switch (type) {
                 case "forward":
                     // 嵌套合并转发：递归下钻（depth 已在该方法入口检查上限）
-                    flattenForward(data.getString("id"), session, depth, counter, sb);
+                    flattenForward(data.getString("id"), session, depth, counter, sb, images);
                     break;
                 case "text":
                     // 优先 data.text，回退段顶层 text（兼容部分实现）
@@ -175,7 +191,7 @@ public class ForwardMessageResolver {
                     if (text != null) sb.append(text);
                     break;
                 case "image":
-                    sb.append("[图片]");
+                    appendImage(data, images, sb);
                     break;
                 case "at":
                     String qq = data.getString("qq");
@@ -202,7 +218,7 @@ public class ForwardMessageResolver {
                             JSONArray rarr = rdata != null ? rdata.getJSONArray("message") : null;
                             if (rarr != null && !rarr.isEmpty()) {
                                 sb.append("\n").append(indent(depth)).append("[↩ 引用]");
-                                flattenSegments(rarr, session, depth + 1, counter, sb);
+                                flattenSegments(rarr, session, depth + 1, counter, sb, images);
                                 break;
                             }
                         }
@@ -227,7 +243,7 @@ public class ForwardMessageResolver {
      * 解析 CQ 码字符串形式的消息（如 node.message 为 "[CQ:text,text=hi][CQ:forward,id=xxx]"）。
      * 仅提取对总结有意义的 text / forward / image / face / at；其它类型忽略，避免噪声。
      */
-    private void appendCqString(String cq, Session session, int depth, int[] counter, StringBuilder sb) {
+    private void appendCqString(String cq, Session session, int depth, int[] counter, StringBuilder sb, List<String> images) {
         if (cq == null || cq.isEmpty()) return;
         Matcher m = CQ_PATTERN.matcher(cq);
         while (m.find()) {
@@ -238,10 +254,10 @@ public class ForwardMessageResolver {
                     sb.append(unescapeCq(cqParam(params, "text")));
                     break;
                 case "forward":
-                    flattenForward(cqParam(params, "id"), session, depth, counter, sb);
+                    flattenForward(cqParam(params, "id"), session, depth, counter, sb, images);
                     break;
                 case "image":
-                    sb.append("[图片]");
+                    appendImageFromCq(params, images, sb);
                     break;
                 case "face":
                 case "bface":
@@ -256,6 +272,36 @@ public class ForwardMessageResolver {
                     // 未知 CQ 类型忽略
                     break;
             }
+        }
+    }
+
+    /** 转发里图片可能极多，收集上限 20 张，调用方再按 vision.maxImages 截断 */
+    private static final int MAX_IMAGES = 20;
+
+    /**
+     * 记录一张图片：优先 url（可直接下载），回退 file（可能是 base64:// 或本地文件名）。
+     * 文本写 [图片N] 与图片列表下标对应，让视觉模型知道"第几张图对应哪段文字"。
+     */
+    private static void appendImage(JSONObject data, List<String> images, StringBuilder sb) {
+        String ref = data == null ? null : data.getString("url");
+        if ((ref == null || ref.isEmpty()) && data != null) ref = data.getString("file");
+        if (images != null && ref != null && !ref.isEmpty() && images.size() < MAX_IMAGES) {
+            images.add(ref);
+            sb.append("[图片").append(images.size()).append("]");
+        } else {
+            sb.append("[图片]");
+        }
+    }
+
+    /** CQ 码形式的图片段：如 [CQ:image,file=xxx.jpg,url=http://...] */
+    private static void appendImageFromCq(String params, List<String> images, StringBuilder sb) {
+        String ref = cqParam(params, "url");
+        if (ref == null || ref.isEmpty()) ref = cqParam(params, "file");
+        if (images != null && ref != null && !ref.isEmpty() && images.size() < MAX_IMAGES) {
+            images.add(ref);
+            sb.append("[图片").append(images.size()).append("]");
+        } else {
+            sb.append("[图片]");
         }
     }
 

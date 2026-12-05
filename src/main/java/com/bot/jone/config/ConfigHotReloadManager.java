@@ -28,6 +28,12 @@ public class ConfigHotReloadManager {
     private com.bot.jone.ai.AiConfig aiConfig;
 
     @Autowired
+    private com.bot.jone.ai.VisionConfig visionConfig;
+
+    @Autowired
+    private EmbeddingConfig embeddingConfig;
+
+    @Autowired
     private CommandConfig commandConfig;
 
     @Autowired
@@ -122,9 +128,19 @@ public class ConfigHotReloadManager {
      */
     public void updateAiConfig(boolean enabled, String apiKey, String apiUrl, String model, int maxTokens,
                                 double temperature, int timeoutSeconds, int historyMaxContext) {
+        updateAiConfig(enabled, apiKey, apiUrl, model, maxTokens, temperature, timeoutSeconds, historyMaxContext, false);
+    }
+
+    /**
+     * exactKey=true 时按传入值覆盖 API Key（含清空），供模型配置列表使用；
+     * false 时保留旧的「留空不修改」语义，兼容原有 WebUI 接口。
+     */
+    public void updateAiConfig(boolean enabled, String apiKey, String apiUrl, String model, int maxTokens,
+                                double temperature, int timeoutSeconds, int historyMaxContext, boolean exactKey) {
+        String key = apiKey == null ? "" : apiKey;
         aiConfig.setEnabled(enabled);
-        if (apiKey != null && !apiKey.isEmpty()) {
-            aiConfig.setApiKey(apiKey);
+        if (exactKey || !key.isEmpty()) {
+            aiConfig.setApiKey(key);
         }
         aiConfig.setApiUrl(apiUrl);
         aiConfig.setModel(model);
@@ -149,13 +165,109 @@ public class ConfigHotReloadManager {
         persist.put("bot.ai.temperature", temperature);
         persist.put("bot.ai.timeout-seconds", timeoutSeconds);
         persist.put("bot.ai.history-max-context", historyMaxContext);
-        if (apiKey != null && !apiKey.isEmpty()) {
-            persist.put("bot.ai.api-key", apiKey);
+        if (exactKey || !key.isEmpty()) {
+            persist.put("bot.ai.api-key", key);
         }
         YamlFileUpdater.updateAll(persist);
 
         log.info("[配置热更新] AI: 启用={}, 地址={}, 模型={}, tokens={}, temperature={}, 超时={}s, 历史轮数={}, apiKey更新={}",
-            enabled, apiUrl, model, maxTokens, temperature, timeoutSeconds, historyMaxContext, apiKey != null && !apiKey.isEmpty());
+            enabled, apiUrl, model, maxTokens, temperature, timeoutSeconds, historyMaxContext, exactKey || !key.isEmpty());
+    }
+
+    /**
+     * 更新视觉模型配置（识图专用，与文本模型完全独立）。
+     * 内存立即生效 + 持久化到 config/application.yml。
+     *
+     * @param apiKey 为 null 或空则不修改 API Key（与文本模型行为一致）
+     */
+    public void updateVisionConfig(boolean enabled, String apiKey, String apiUrl, String model,
+                                   int maxTokens, double temperature, int timeoutSeconds, int maxImages) {
+        updateVisionConfig(enabled, apiKey, apiUrl, model, maxTokens, temperature, timeoutSeconds, maxImages, false);
+    }
+
+    /** exactKey=true 时按传入值覆盖 API Key（含清空），供模型配置列表使用。 */
+    public void updateVisionConfig(boolean enabled, String apiKey, String apiUrl, String model,
+                                   int maxTokens, double temperature, int timeoutSeconds, int maxImages,
+                                   boolean exactKey) {
+        String key = apiKey == null ? "" : apiKey;
+        visionConfig.setEnabled(enabled);
+        if (exactKey || !key.isEmpty()) {
+            visionConfig.setApiKey(key);
+        }
+        visionConfig.setApiUrl(apiUrl);
+        visionConfig.setModel(model);
+        visionConfig.setMaxTokens(maxTokens);
+        visionConfig.setTemperature(temperature);
+        visionConfig.setTimeoutSeconds(timeoutSeconds);
+        visionConfig.setMaxImages(maxImages);
+
+        addOrReplaceProperty("bot.vision.enabled", enabled);
+        addOrReplaceProperty("bot.vision.api-url", apiUrl);
+        addOrReplaceProperty("bot.vision.model", model);
+        addOrReplaceProperty("bot.vision.max-tokens", maxTokens);
+        addOrReplaceProperty("bot.vision.temperature", temperature);
+        addOrReplaceProperty("bot.vision.timeout-seconds", timeoutSeconds);
+        addOrReplaceProperty("bot.vision.max-images", maxImages);
+
+        Map<String, Object> persist = new LinkedHashMap<>();
+        persist.put("bot.vision.enabled", enabled);
+        persist.put("bot.vision.api-url", apiUrl);
+        persist.put("bot.vision.model", model);
+        persist.put("bot.vision.max-tokens", maxTokens);
+        persist.put("bot.vision.temperature", temperature);
+        persist.put("bot.vision.timeout-seconds", timeoutSeconds);
+        persist.put("bot.vision.max-images", maxImages);
+        if (exactKey || !key.isEmpty()) {
+            persist.put("bot.vision.api-key", key);
+        }
+        YamlFileUpdater.updateAll(persist);
+
+        log.info("[配置热更新] 视觉模型: 启用={}, 地址={}, 模型={}, tokens={}, 超时={}s, 图片上限={}, apiKey更新={}",
+            enabled, apiUrl, model, maxTokens, timeoutSeconds, maxImages, exactKey || !key.isEmpty());
+    }
+
+    /**
+     * 更新向量模型（Embedding API）配置：内存立即生效 + 持久化到 config/application.yml。
+     *
+     * @param apiKey 为 null 或空则不修改 API Key
+     */
+    public void updateEmbeddingConfig(boolean enabled, String apiKey, String apiUrl, String model,
+                                      int dimensions, int timeoutSeconds) {
+        updateEmbeddingConfig(enabled, apiKey, apiUrl, model, dimensions, timeoutSeconds, false);
+    }
+
+    /** exactKey=true 时按传入值覆盖 API Key（含清空），供模型配置列表使用。 */
+    public void updateEmbeddingConfig(boolean enabled, String apiKey, String apiUrl, String model,
+                                      int dimensions, int timeoutSeconds, boolean exactKey) {
+        String key = apiKey == null ? "" : apiKey;
+        embeddingConfig.setEnabled(enabled);
+        if (exactKey || !key.isEmpty()) {
+            embeddingConfig.setApiKey(key);
+        }
+        embeddingConfig.setApiUrl(apiUrl);
+        embeddingConfig.setModel(model);
+        embeddingConfig.setDimensions(dimensions);
+        embeddingConfig.setTimeoutSeconds(timeoutSeconds);
+
+        addOrReplaceProperty("bot.embedding.enabled", enabled);
+        addOrReplaceProperty("bot.embedding.api-url", apiUrl);
+        addOrReplaceProperty("bot.embedding.model", model);
+        addOrReplaceProperty("bot.embedding.dimensions", dimensions);
+        addOrReplaceProperty("bot.embedding.timeout-seconds", timeoutSeconds);
+
+        Map<String, Object> persist = new LinkedHashMap<>();
+        persist.put("bot.embedding.enabled", enabled);
+        persist.put("bot.embedding.api-url", apiUrl);
+        persist.put("bot.embedding.model", model);
+        persist.put("bot.embedding.dimensions", dimensions);
+        persist.put("bot.embedding.timeout-seconds", timeoutSeconds);
+        if (exactKey || !key.isEmpty()) {
+            persist.put("bot.embedding.api-key", key);
+        }
+        YamlFileUpdater.updateAll(persist);
+
+        log.info("[配置热更新] 向量模型: 启用={}, 地址={}, 模型={}, 维度={}, 超时={}s, apiKey更新={}",
+                enabled, apiUrl, model, dimensions, timeoutSeconds, exactKey || !key.isEmpty());
     }
 
     /**

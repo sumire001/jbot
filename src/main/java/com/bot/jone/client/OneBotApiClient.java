@@ -113,6 +113,29 @@ public class OneBotApiClient {
     }
 
     /**
+     * 获取图片数据（get_image）。识图时 URL 下载失败的回退路径：
+     * QQ 图片 URL 可能带鉴权或指向内网，改用 OneBot 侧按 file/file_id 取回。
+     *
+     * @param file 图片段中的 file 或 file_id
+     * @return 含 data.file 的回包（通常为 base64:// 或本地路径），失败返回 null
+     */
+    public JSONObject getImage(Session session, String file) {
+        if (file == null || file.isEmpty()) return null;
+        JSONObject params = new JSONObject();
+        params.put("file", file);
+        try {
+            CompletableFuture<JSONObject> f = sendRequest(session, "get_image", params);
+            return f.get(5, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            log.warn("[get_image] 超时(5s): file={}", file);
+            return null;
+        } catch (Exception e) {
+            log.warn("[get_image] 失败: file={}, {}", file, e.getMessage());
+            return null;
+        }
+    }
+
+    /**
      * 同步获取机器人登录信息（get_login_info，标准 OneBot API）。
      * 回包 data 含 user_id（机器人QQ号）/ nickname（QQ昵称）。
      * 超时返回 null，调用方降级。

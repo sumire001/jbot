@@ -67,6 +67,23 @@ public class YamlFileUpdater {
     }
 
     /**
+     * 读取指定 key 路径的值（支持嵌套，如 bot.model-profiles.text）。
+     * 不存在或路径中间不是 Map 时返回 null。
+     */
+    public static synchronized Object read(String keyPath) {
+        if (keyPath == null || keyPath.trim().isEmpty()) return null;
+        Map<String, Object> root = loadExisting();
+        Object current = root;
+        String[] keys = keyPath.split("\\.");
+        for (String key : keys) {
+            if (!(current instanceof Map)) return null;
+            current = ((Map<?, ?>) current).get(key);
+            if (current == null) return null;
+        }
+        return current;
+    }
+
+    /**
      * 从嵌套 Map 中删除指定 key 路径
      */
     @SuppressWarnings("unchecked")

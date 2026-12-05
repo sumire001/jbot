@@ -14,6 +14,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.time.ZonedDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -24,6 +25,9 @@ public class AiService {
 
     @Autowired
     private AiConfig aiConfig;
+
+    @Autowired
+    private VisionConfig visionConfig;
 
     @Autowired
     private PromptManager promptManager;
@@ -121,6 +125,58 @@ public class AiService {
         } catch (Exception e) {
             log.error("[AI] 调用失败", e);
             return "AI服务暂时不可用，请稍后再试~";
+        }
+    }
+
+    /**
+     * 识图对话：把图片以 OpenAI 兼容的 image_url 段送入视觉模型。
+     *
+     * <p>上下文（系统提示词/长期记忆/历史/工具指引）复用 {@link #buildMessages}，
+     * 只把最后一条用户消息的 content 从字符串换成 text + image_url 数组。
+     * 图片只参与本次请求，绝不写入对话历史（base64 会撑爆历史文件）。
+     * 视觉请求不注入 thinking 参数——qwen-vl 等视觉模型不认识 DeepSeek 专属的 thinking 字段。</p>
+     *
+     * @param imageUrls 形如 data:image/jpeg;base64,xxx 的数据 URL
+     * @return 模型回复文本；调用失败返回 null，由调用方决定降级策略
+     */
+    public String chatWithImages(Long userId, String messageType, Long senderId, String userMessage,
+                                 String speaker, List<String> imageUrls) {
+        if (imageUrls == null || imageUrls.isEmpty()) return null;
+        try {
+            JSONArray messages = buildMessages(userId, messageType, speaker, userMessage);
+            JSONObject last = messages.getJSONObject(messages.size() - 1);
+            String text = last.getString("content");
+
+            JSONArray content = new JSONArray();
+            content.add(new JSONObject().fluentPut("type", "text")
+                    .fluentPut("text", text == null ? "" : text));
+            for (String imageUrl : imageUrls) {
+                content.add(new JSONObject()
+                        .fluentPut("type", "image_url")
+                        .fluentPut("image_url", new JSONObject().fluentPut("url", imageUrl)));
+            }
+            last.put("content", content);
+
+            JSONObject body = new JSONObject();
+            body.put("model", visionConfig.getModel());
+            body.put("messages", messages);
+            body.put("max_tokens", visionConfig.getMaxTokens());
+            body.put("temperature", visionConfig.getTemperature());
+
+            String reply = doVisionRequest(body);
+            if (reply == null) return null;
+
+            log.info("[视觉] 回复: {}", reply.length() > 100 ? reply.substring(0, 100) + "..." : reply);
+
+            // 历史只存文本，图片不落盘
+            conversationManager.addMessage(userId, messageType, "user", userMessage, speaker);
+            conversationManager.addMessage(userId, messageType, "assistant", stripSplitMarker(reply), "ichikaBot");
+            longTermMemoryManager.triggerSummary(userId, messageType, senderId, speaker,
+                    conversationManager.getHistory(userId, messageType));
+            return reply;
+        } catch (Exception e) {
+            log.error("[视觉] 识图调用失败", e);
+            return null;
         }
     }
 
@@ -425,6 +481,66 @@ public class AiService {
         } catch (Exception e) {
             log.error("[AI] 调用失败", e);
             return null;
+        }
+    }
+
+    /**
+     * 视觉模型专用 HTTP 请求：使用 bot.vision.* 的 URL/Key/超时，
+     * 与文本模型的 doChatRequestMessage 完全隔离，避免改坏现有聊天链路。
+     */
+    private String doVisionRequest(JSONObject requestBody) {
+        HttpURLConnection conn = null;
+        try {
+            String fullUrl = buildUrl(visionConfig.getApiUrl(), visionConfig.getChatPath());
+            conn = (HttpURLConnection) new URL(fullUrl).openConnection();
+            conn.setRequestMethod("POST");
+            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty(visionConfig.getAuthHeader(),
+                    visionConfig.getAuthScheme() + " " + visionConfig.getApiKey());
+            conn.setDoOutput(true);
+            conn.setConnectTimeout(visionConfig.getTimeoutMillis());
+            conn.setReadTimeout(visionConfig.getTimeoutMillis());
+            log.info("[视觉] 请求URL: {}, 模型: {}, 图片数由调用方控制", fullUrl, visionConfig.getModel());
+
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(requestBody.toJSONString().getBytes(StandardCharsets.UTF_8));
+                os.flush();
+            }
+
+            int code = conn.getResponseCode();
+            java.io.InputStream in = code == 200 ? conn.getInputStream() : conn.getErrorStream();
+            StringBuilder resp = new StringBuilder();
+            if (in != null) {
+                try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(in, StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) resp.append(line);
+                }
+            }
+            if (code != 200) {
+                log.error("[视觉] 请求失败 HTTP {}: {}", code, resp);
+                return null;
+            }
+
+            JSONObject json = JSONObject.parseObject(resp.toString());
+            JSONArray choices = json.getJSONArray("choices");
+            if (choices == null || choices.isEmpty()) {
+                log.warn("[视觉] 响应无 choices: {}", resp);
+                return null;
+            }
+            JSONObject choice = choices.getJSONObject(0);
+            JSONObject message = choice.getJSONObject("message");
+            String content = message != null ? message.getString("content") : null;
+            if (content == null || content.trim().isEmpty()) {
+                log.warn("[视觉] content 为空，finish_reason={}, resp={}", choice.getString("finish_reason"), resp);
+                return null;
+            }
+            return content.trim();
+        } catch (Exception e) {
+            log.error("[视觉] 请求异常", e);
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
         }
     }
 

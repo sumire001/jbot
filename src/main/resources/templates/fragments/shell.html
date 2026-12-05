@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<th:block th:fragment="shell(active)">
+    <aside class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <div class="sidebar-brand">
+                <img src="/favicon.png?v=1" class="sidebar-brand-logo" alt="ichikaBot">
+                <div class="sidebar-brand-text">
+                    <span class="sidebar-logo-text">ichikaBot</span>
+                    <span class="sidebar-logo-sub">webui</span>
+                </div>
+            </div>
+            <button class="sidebar-collapse-btn" id="collapse-btn" onclick="ThemeManager.toggleSidebarCollapse()" title="收起侧边栏">
+                <svg class="nav-icon collapse-icon-open" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></svg>
+                <svg class="nav-icon collapse-icon-closed" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/></svg>
+            </button>
+        </div>
+
+        <nav class="sidebar-nav">
+            <a href="/" class="nav-item" th:classappend="${active == 'dashboard'} ? 'active' : ''">
+                <i data-lucide="layout-dashboard" class="nav-icon"></i>
+                <span>概览 Dashboard</span>
+            </a>
+            <a href="/logs-page" class="nav-item" th:classappend="${active == 'logs'} ? 'active' : ''">
+                <i data-lucide="scroll-text" class="nav-icon"></i>
+                <span>运行日志 Logs</span>
+            </a>
+
+            <div class="nav-group" data-group="config"
+                 th:classappend="${active == 'command' or active == 'ai-models' or active == 'search-source' or active == 'memes' or active == 'batch-upload' or active == 'general-settings'} ? 'has-active' : ''">
+                <button type="button" class="nav-parent" onclick="NavTree.toggle('config')" aria-expanded="false">
+                    <i data-lucide="settings" class="nav-icon"></i>
+                    <span>配置管理</span>
+                    <i data-lucide="chevron-down" class="nav-caret"></i>
+                </button>
+                <div class="nav-children">
+                    <a href="/command-page" class="nav-item child" th:classappend="${active == 'command'} ? 'active' : ''">
+                        <i data-lucide="terminal" class="nav-icon"></i>
+                        <span>命令设置</span>
+                    </a>
+                    <a href="/ai-models-page" class="nav-item child" th:classappend="${active == 'ai-models'} ? 'active' : ''">
+                        <i data-lucide="cpu" class="nav-icon"></i>
+                        <span>AI 模型配置</span>
+                    </a>
+                    <a href="/search-source-page" class="nav-item child" th:classappend="${active == 'search-source'} ? 'active' : ''">
+                        <i data-lucide="search" class="nav-icon"></i>
+                        <span>搜索源管理</span>
+                    </a>
+                    <a href="/memes-page" class="nav-item child" th:classappend="${active == 'memes'} ? 'active' : ''">
+                        <i data-lucide="image" class="nav-icon"></i>
+                        <span>表情包列表</span>
+                    </a>
+                    <a href="/batch-upload-page" class="nav-item child" th:classappend="${active == 'batch-upload'} ? 'active' : ''">
+                        <i data-lucide="upload" class="nav-icon"></i>
+                        <span>批量上传</span>
+                    </a>
+                    <a href="/general-settings-page" class="nav-item child" th:classappend="${active == 'general-settings'} ? 'active' : ''">
+                        <i data-lucide="sliders-horizontal" class="nav-icon"></i>
+                        <span>通用设置</span>
+                    </a>
+                </div>
+            </div>
+        </nav>
+        <div class="sidebar-footer">
+            <button class="btn btn-secondary btn-sm" onclick="handleLogout()" style="width:100%;"><i data-lucide="log-out"></i> 登出</button>
+        </div>
+    </aside>
+
+    <div id="sidebar-overlay" onclick="ThemeManager.closeSidebar()"></div>
+
+    <header class="topbar">
+        <div class="topbar-left">
+            <button class="menu-toggle" onclick="ThemeManager.toggleSidebar()"><i data-lucide="menu"></i></button>
+        </div>
+    </header>
+
+    <button class="sidebar-expand-btn" onclick="ThemeManager.toggleSidebarCollapse()" title="展开侧边栏">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/></svg>
+    </button>
+    <div class="toast-container" id="toast-container"></div>
+</th:block>
+</html>

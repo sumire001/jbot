@@ -1,368 +1,697 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="shortcut icon" type="image/png" href="/favicon.png?v=1">
     <title>AI 模型配置 - ichikaBot</title>
-    <link rel="stylesheet" href="/css/theme.css?v=20261126b">
-    <link rel="stylesheet" href="/css/config.css?v=20261031f">
-    <!-- Lucide 矢量图标库（defer：并行加载，不阻塞页面渲染） -->
+    <link rel="stylesheet" href="/css/theme.css?v=20261204d">
+    <link rel="stylesheet" href="/css/config.css?v=20261205c">
     <script src="/js/lucide.min.js?v=20261031g" defer></script>
-    <script src="/js/app.js?v=20261124a"></script>
+    <script src="/js/app.js?v=20261204a"></script>
     <script src="/js/theme.js?v=20261031"></script>
     <script src="/js/night-sky.js?v=20261126g"></script>
 </head>
 <body>
-    <aside class="sidebar" id="sidebar">
-        <div class="sidebar-header">
-            <div class="sidebar-brand">
-                <img src="/favicon.png?v=1" class="sidebar-brand-logo" alt="ichikaBot">
-                <div class="sidebar-brand-text">
-                    <span class="sidebar-logo-text">ichikaBot</span>
-                    <span class="sidebar-logo-sub">webui</span>
-                </div>
-            </div>
-            <button class="sidebar-collapse-btn" id="collapse-btn" onclick="ThemeManager.toggleSidebarCollapse()" title="收起侧边栏">
-                <svg class="nav-icon collapse-icon-open" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></svg>
-                <svg class="nav-icon collapse-icon-closed" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/></svg>
-            </button>
-        </div>
-
-        <nav class="sidebar-nav">
-            <div class="nav-group-title">监控中心</div>
-            <a href="/" class="nav-item">
-                <i data-lucide="layout-dashboard" class="nav-icon"></i>
-                <span>概览 Dashboard</span>
-            </a>
-            <a href="/logs-page" class="nav-item">
-                <i data-lucide="scroll-text" class="nav-icon"></i>
-                <span>运行日志 Logs</span>
-            </a>
-
-            <div class="nav-group-title">核心配置</div>
-            <a href="/command-page" class="nav-item">
-                <i data-lucide="terminal" class="nav-icon"></i>
-                <span>命令设置</span>
-            </a>
-            <a href="/ai-models-page" class="nav-item active">
-                <i data-lucide="cpu" class="nav-icon"></i>
-                <span>AI 模型配置</span>
-            </a>
-            <a href="/search-source-page" class="nav-item">
-                <i data-lucide="search" class="nav-icon"></i>
-                <span>搜索源管理</span>
-            </a>
-
-            <div class="nav-group-title">资源管理</div>
-            <a href="/memes-page" class="nav-item">
-                <i data-lucide="image" class="nav-icon"></i>
-                <span>表情包列表</span>
-            </a>
-            <a href="/batch-upload-page" class="nav-item">
-                <i data-lucide="upload" class="nav-icon"></i>
-                <span>批量上传</span>
-            </a>
-
-            <div class="nav-group-title">系统</div>
-            <a href="/general-settings-page" class="nav-item">
-                <i data-lucide="settings" class="nav-icon"></i>
-                <span>通用设置</span>
-            </a>
-        </nav>
-    </aside>
-
-    <div id="sidebar-overlay" onclick="ThemeManager.closeSidebar()"></div>
-
-    <header class="topbar">
-        <div class="topbar-left">
-            <button class="menu-toggle" onclick="ThemeManager.toggleSidebar()"><i data-lucide="menu"></i></button>
-            <img src="/favicon.png?v=1" class="topbar-logo" alt="logo">
-            <span class="topbar-title">ichikaBot</span>
-        </div>
-        <div class="topbar-actions">
-            <button class="btn btn-secondary btn-sm" onclick="handleLogout()"><i data-lucide="log-out"></i> 登出</button>
-        </div>
-    </header>
-
-    <button class="sidebar-expand-btn" onclick="ThemeManager.toggleSidebarCollapse()" title="展开侧边栏">
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/></svg>
-    </button>
+    <th:block th:replace="~{fragments/shell :: shell('ai-models')}"></th:block>
 
     <main class="main-content">
         <div class="page-content">
             <div class="page-header">
                 <div>
                     <h1 class="page-title">AI 模型配置</h1>
-                    <p class="page-subtitle">AI 聊天 API 与本地向量/重排模型管理</p>
+                    <p class="page-subtitle">所有模型配置平铺展示，同类只能启用一个，改动即时生效</p>
                 </div>
             </div>
 
-            <!-- AI 聊天配置 -->
+            <style id="page-style">
+                .profile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; align-items: start; }
+                .mini-card {
+                    border: 1px solid var(--border-color); border-radius: 10px;
+                    background: linear-gradient(135deg, rgba(255,255,255,.06), rgba(255,255,255,0)), color-mix(in srgb, var(--bg-tertiary) 72%, transparent);
+                    padding: 12px 14px; box-shadow: inset 0 1px 0 rgba(255,255,255,.06), var(--shadow-sm);
+                    backdrop-filter: blur(14px) saturate(1.3);
+                    -webkit-backdrop-filter: blur(14px) saturate(1.3);
+                    transition: transform .22s cubic-bezier(.2,.8,.2,1), box-shadow .22s ease, border-color .22s ease;
+                }
+                .mini-card:hover {
+                    transform: translateY(-4px);
+                    box-shadow: 0 12px 28px rgba(0,0,0,.16);
+                    border-color: var(--accent-border, var(--border-color));
+                }
+                .mini-card.enabled { border-color: var(--accent-green); }
+                .mini-top { display: flex; align-items: center; gap: 8px; }
+                .mini-title {
+                    flex: 1; min-width: 0; font-size: 14px; font-weight: 600; color: var(--text-primary);
+                    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+                }
+                .type-badge {
+                    padding: 2px 7px; border-radius: 4px; font-size: 11px; flex: 0 0 auto;
+                    border: 1px solid var(--accent); color: var(--accent);
+                }
+                .type-vision { border-color: var(--accent-orange); color: var(--accent-orange); }
+                .type-embedding { border-color: var(--accent-green); color: var(--accent-green); }
+                .mini-card .switch { flex: 0 0 52px; }
+                .mini-model {
+                    margin-top: 7px; font-size: 11px; color: var(--text-secondary);
+                    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+                }
+                .mini-status { margin-top: 4px; font-size: 11px; color: var(--text-muted); }
+                .mini-card.enabled .mini-status { color: var(--accent-green); }
+                .mini-actions { display: flex; gap: 8px; margin-top: 10px; }
+                .mini-actions .btn {
+                    flex: 1; width: auto; min-height: auto; padding: 6px 10px;
+                    font-size: 12px; border-radius: 6px;
+                }
+                .modal-overlay {
+                    position: fixed; inset: 0; z-index: 200; display: flex;
+                    align-items: center; justify-content: center; padding: 20px;
+                    background: rgba(0, 0, 0, .45);
+                }
+                .modal-window {
+                    width: min(560px, 100%); max-height: 90vh;
+                    display: flex; flex-direction: column; overflow: hidden;
+                    background: var(--bg-tertiary); border: 1px solid var(--border-color);
+                    border-radius: 14px; box-shadow: var(--shadow-lg);
+                }
+                .modal-head {
+                    flex: 0 0 auto; position: relative; z-index: 2;
+                    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+                    padding: 14px 16px; border-bottom: 1px solid var(--border-color);
+                    background: var(--bg-tertiary);
+                }
+                .modal-head h3 { margin: 0; font-size: 15px; color: var(--text-primary); }
+                .modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 16px; }
+                .modal-foot {
+                    flex: 0 0 auto; position: relative; z-index: 2;
+                    display: flex; justify-content: flex-end; gap: 8px;
+                    padding: 12px 16px; border-top: 1px solid var(--border-color);
+                    background: var(--bg-tertiary);
+                }
+                .modal-close {
+                    width: 30px; height: 30px; padding: 0; display: inline-flex;
+                    align-items: center; justify-content: center;
+                    border: none; border-radius: 8px; background: transparent;
+                    color: var(--text-secondary); font-size: 22px; line-height: 1;
+                    cursor: pointer; transition: background .15s, color .15s;
+                }
+                .modal-close:hover { background: var(--bg-hover, rgba(128,128,128,.12)); color: var(--text-primary); }
+                .model-select-wrap { position: relative; }
+                .model-select-wrap .form-input { padding-right: 34px; }
+                .model-select-caret {
+                    position: absolute; right: 0; top: 0; bottom: 0; width: 34px;
+                    display: flex; align-items: center; justify-content: center;
+                    cursor: pointer; color: var(--text-secondary); user-select: none;
+                }
+                .model-select-caret::before {
+                    content: ''; width: 7px; height: 7px; margin-top: -3px;
+                    border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+                    transform: rotate(45deg);
+                }
+                .model-select-caret:hover { color: var(--accent); }
+                .shared-dd {
+                    position: fixed; z-index: 300; min-width: 240px;
+                    background: var(--bg-input); border: 1px solid var(--border-color);
+                    border-radius: var(--radius-md); box-shadow: var(--shadow-lg);
+                    overflow: hidden; backdrop-filter: blur(10px);
+                }
+                .shared-search { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--border-color); }
+                .shared-search input { flex: 1; min-width: 0; background: transparent; border: none; outline: none; color: var(--text-primary); font-size: 12px; }
+                .shared-list { max-height: 220px; overflow-y: auto; padding: 5px; }
+                .shared-item { padding: 7px 9px; border-radius: 6px; cursor: pointer; font-size: 12px; color: var(--text-primary); word-break: break-all; }
+                .shared-item:hover { background: var(--bg-tertiary); }
+                .shared-msg { padding: 14px; text-align: center; font-size: 12px; color: var(--text-secondary); }
+                .shared-endpoint { padding: 6px 10px; font-size: 10px; color: var(--text-muted); border-top: 1px solid var(--border-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+                .local-model-summary { list-style: none; cursor: pointer; }
+                .local-model-summary::-webkit-details-marker { display: none; }
+                .local-model-summary::after { content: '▾'; margin-left: 8px; color: var(--text-muted); font-size: 12px; }
+                details[open] .local-model-summary::after { content: '▴'; }
+                @media (max-width: 720px) {
+                    .profile-grid { grid-template-columns: 1fr; }
+                }
+            </style>
+
             <div class="config-panel">
-                <div class="config-panel-header">
-                    <h2 class="config-panel-title">AI 聊天配置 <span class="badge">可热更新</span></h2>
+                <div class="config-panel-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+                    <h2 class="config-panel-title">模型配置 <span class="badge">可热更新</span></h2>
+                    <button class="btn btn-primary btn-sm" type="button" onclick="openNewModal()" style="width:auto;">新增模型</button>
                 </div>
                 <div class="config-panel-body">
-                    <div class="form-grid">
-                        <div class="form-group">
-                            <label class="form-label">启用 AI</label>
-                            <label class="switch"><input type="checkbox" id="ai-enabled"><span class="slider"></span></label>
-                        </div>
-                        <div class="form-group" style="grid-column: 1 / -1;">
-                            <label class="form-label">API Key</label>
-                            <div style="display:flex;gap:8px;">
-                                <input type="password" id="ai-api-key" class="form-input" placeholder="留空则不修改">
-                                <button class="btn btn-secondary btn-sm" type="button" onclick="toggleApiKeyVisibility()" style="white-space:nowrap;">显示</button>
-                            </div>
-                            <div class="form-hint">留空保存时不修改现有 Key</div>
-                        </div>
-                        <div class="form-group" style="grid-column: 1 / -1;">
-                            <label class="form-label">调用模型地址 (API URL)</label>
-                            <input type="text" id="ai-api-url" class="form-input" value="https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions">
-                            <div class="form-hint">OpenAI 兼容接口地址</div>
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label">模型</label>
-                            <input type="text" id="ai-model" class="form-input" value="qwen-plus">
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label">最大 Token</label>
-                            <input type="number" id="ai-tokens" class="form-input" min="100" max="8000" value="1024">
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label">Temperature</label>
-                            <input type="number" id="ai-temp" class="form-input" min="0" max="2" step="0.1" value="0.7">
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label">超时 (秒)</label>
-                            <input type="number" id="ai-timeout" class="form-input" min="5" max="300" value="60">
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label">历史对话轮数</label>
-                            <input type="number" id="ai-history" class="form-input" min="1" max="50" value="10">
-                            <div class="form-hint">保留的对话轮数</div>
-                        </div>
+                    <div class="form-hint" style="margin-bottom:12px;">
+                        每张卡片是一组配置，点「编辑」修改详情，点开关启用或停用；同一类型只能启用一个。
                     </div>
-                    <button class="btn btn-primary" onclick="updateAi()">保存配置</button>
+                    <div id="profile-grid" class="profile-grid"></div>
                 </div>
             </div>
 
-            <!-- 嵌入与重排模型 -->
-            <div class="config-panel">
-                <div class="config-panel-header">
-                    <h2 class="config-panel-title">嵌入与重排模型 <span class="badge">本地优先</span></h2>
-                    <button class="btn btn-secondary btn-sm" type="button" onclick="loadModels()" style="width:auto;">刷新状态</button>
-                </div>
+            <details class="config-panel local-model-panel">
+                <summary class="config-panel-header local-model-summary">
+                    <h2 class="config-panel-title" style="display:inline;">本地向量模型文件 <span class="badge">高级</span></h2>
+                </summary>
                 <div class="config-panel-body">
                     <div class="form-hint" style="margin-bottom:12px;">
                         权重放入 <code>data/models/&lt;key&gt;/</code> 即可就绪
                         缺失时可手动下载 或在 <code>bot.models</code> 开启自动下载
                         大文件建议先本地放入
                     </div>
+                    <div style="display:flex;justify-content:flex-end;margin-bottom:10px;">
+                        <button class="btn btn-secondary btn-sm" type="button" onclick="loadModels()" style="width:auto;">刷新状态</button>
+                    </div>
                     <div id="model-list"></div>
                     <h3 style="margin:18px 0 8px;font-size:14px;color:var(--text-secondary);">可下载模型目录</h3>
                     <div id="model-catalogue"></div>
                 </div>
+            </details>
+        </div>
+
+        <!-- 新增模型弹窗 -->
+        <div id="new-modal" class="modal-overlay" style="display:none;">
+            <div class="modal-window">
+                <div class="modal-head">
+                    <h3 id="modal-title">新增模型</h3>
+                    <button class="modal-close" type="button" onclick="closeNewModal()" aria-label="关闭" title="关闭">×</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label class="form-label">类型</label>
+                            <select id="new-type" class="form-input" onchange="applyNewTypeFields()">
+                                <option value="text">文本模型</option>
+                                <option value="vision">视觉模型</option>
+                                <option value="embedding">向量模型</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">名称</label>
+                            <input type="text" id="new-name" class="form-input" placeholder="例如：备用文本模型">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">启用此配置</label>
+                            <label class="switch"><input type="checkbox" id="new-enabled"><span class="slider"></span></label>
+                        </div>
+                        <div class="form-group" style="grid-column: 1 / -1;">
+                            <label class="form-label">API Key</label>
+                            <input type="password" id="new-api-key" class="form-input" placeholder="可留空">
+                        </div>
+                        <div class="form-group" style="grid-column: 1 / -1;">
+                            <label class="form-label">调用地址 (API URL)</label>
+                            <input type="text" id="new-api-url" class="form-input">
+                            <div class="form-hint">填 base 地址即可，代码会自行拼 /chat/completions</div>
+                        </div>
+                        <div class="form-group" style="grid-column: 1 / -1;">
+                            <label class="form-label">模型</label>
+                            <div class="model-select-wrap">
+                                <input type="text" id="new-model" class="form-input" autocomplete="off">
+                                <span class="model-select-caret" title="选择模型"
+                                      onclick="openSharedDd('new-api-url','new-api-key','new-model',this.parentNode)"></span>
+                            </div>
+                        </div>
+                        <div class="form-group" id="new-field-max-tokens">
+                            <label class="form-label">最大 Token</label>
+                            <input type="number" id="new-max-tokens" class="form-input" min="100" max="8000">
+                        </div>
+                        <div class="form-group" id="new-field-temperature">
+                            <label class="form-label">Temperature</label>
+                            <input type="number" id="new-temperature" class="form-input" min="0" max="2" step="0.1">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">超时 (秒)</label>
+                            <input type="number" id="new-timeout" class="form-input" min="5" max="300">
+                        </div>
+                        <div class="form-group" id="new-field-history">
+                            <label class="form-label">历史对话轮数</label>
+                            <input type="number" id="new-history" class="form-input" min="1" max="50">
+                        </div>
+                        <div class="form-group" id="new-field-max-images">
+                            <label class="form-label">识图数量上限</label>
+                            <input type="number" id="new-max-images" class="form-input" min="1" max="9">
+                        </div>
+                        <div class="form-group" id="new-field-dimensions">
+                            <label class="form-label">向量维度</label>
+                            <input type="number" id="new-dimensions" class="form-input" min="128" max="4096">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-secondary" type="button" onclick="closeNewModal()">取消</button>
+                    <button class="btn btn-primary" type="button" id="modal-save" onclick="saveProfile()">保存</button>
+                </div>
             </div>
         </div>
+
+        <div id="shared-dd" class="shared-dd" style="display:none;"></div>
+
         <script>
-    (function () {
-        var _timers = [];
-        var _origSetInterval = window.setInterval;
-        function setInterval(fn, ms) { var id = _origSetInterval(fn, ms); _timers.push(id); return id; }
+        (function () {
+            'use strict';
 
-        function showToast(msg, type='info') {
-            const c = document.getElementById('toast-container');
-            const t = document.createElement('div');
-            t.className = 'toast ' + type;
-            t.textContent = msg;
-            c.appendChild(t);
-            setTimeout(() => t.remove(), 3000);
-        }
-
-        function setGeneralTheme(theme) {
-            ThemeManager.setTheme(theme);
-            updateGeneralThemeUI();
-            showToast('主题已更新', 'success');
-        }
-
-        function updateGeneralThemeUI() {
-            const theme = ThemeManager.getTheme();
-            document.querySelectorAll('.theme-radio').forEach(el => {
-                el.classList.toggle('active', el.dataset.theme === theme);
-            });
-        }
-
-        async function checkAuth() {
-            try {
-                const res = await fetch('/api/auth/status');
-                const json = await res.json();
-                if (!json.authenticated) window.location.href = '/login';
-            } catch (e) {}
-        }
-
-        async function handleLogout() {
-            try {
-                const res = await fetch('/api/auth/logout', { method: 'POST' });
-                if (res.ok) window.location.href = '/login';
-            } catch (e) {
-                window.location.href = '/login';
-            }
-        }
-
-        async function loadAiConfig() {
-            try {
-                const res = await fetch('/api/config/all');
-                const json = await res.json();
-                if (json.success && json.ai) {
-                    document.getElementById('ai-enabled').checked = json.ai.enabled;
-                    document.getElementById('ai-api-key').value = json.ai.apiKey || '';
-                    document.getElementById('ai-api-key').dataset.original = json.ai.apiKey || '';
-                    document.getElementById('ai-api-url').value = json.ai.apiUrl || '';
-                    document.getElementById('ai-model').value = json.ai.model;
-                    document.getElementById('ai-tokens').value = json.ai.maxTokens;
-                    document.getElementById('ai-temp').value = json.ai.temperature;
-                    document.getElementById('ai-timeout').value = json.ai.timeoutSeconds;
-                    document.getElementById('ai-history').value = json.ai.historyMaxContext;
+            var TYPE_LABEL = { text: '文本', vision: '视觉', embedding: '向量' };
+            var TYPE_ORDER = { text: 0, vision: 1, embedding: 2 };
+            var DEFAULTS = {
+                text: {
+                    apiUrl: 'https://api.deepseek.com', model: 'deepseek-flash',
+                    maxTokens: 1024, temperature: 0.7, timeoutSeconds: 60, historyMaxContext: 10
+                },
+                vision: {
+                    apiUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-vl-max',
+                    maxTokens: 1024, temperature: 0.7, timeoutSeconds: 60, maxImages: 3
+                },
+                embedding: {
+                    apiUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'text-embedding-v3',
+                    dimensions: 1024, timeoutSeconds: 60
                 }
-            } catch (e) { console.error(e); }
-        }
+            };
 
-        async function updateAi() {
-            const data = new URLSearchParams({
-                enabled: document.getElementById('ai-enabled').checked,
-                apiUrl: document.getElementById('ai-api-url').value,
-                model: document.getElementById('ai-model').value,
-                maxTokens: document.getElementById('ai-tokens').value,
-                temperature: document.getElementById('ai-temp').value,
-                timeoutSeconds: document.getElementById('ai-timeout').value,
-                historyMaxContext: document.getElementById('ai-history').value
-            });
-            const keyInput = document.getElementById('ai-api-key');
-            const keyVal = keyInput.value;
-            if (keyVal && keyVal !== keyInput.dataset.original) {
-                data.append('apiKey', keyVal);
+            var profiles = [];
+            var listeners = [];
+            var ddState = null;
+            var editing = null;
+
+            function $(id) { return document.getElementById(id); }
+            function toast(msg, type) { window.showToast(msg, type || 'info'); }
+            function esc(s) {
+                return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
             }
-            try {
-                const res = await fetch('/api/config/ai?' + data, { method: 'POST' });
-                const json = await res.json();
-                if (json.success) {
-                    showToast('AI配置已更新并持久化', 'success');
-                    keyInput.dataset.original = keyVal;
-                } else {
-                    showToast('更新失败: ' + json.message, 'error');
+            function js(s) { return String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/'/g, "\\'"); }
+            function on(el, evt, fn, opts) {
+                if (!el) return;
+                el.addEventListener(evt, fn, opts);
+                listeners.push([el, evt, fn, opts]);
+            }
+
+            function destroy() {
+                listeners.forEach(function (x) { x[0].removeEventListener(x[1], x[2], x[3]); });
+                listeners = [];
+                closeSharedDd();
+                $('new-modal').style.display = 'none';
+            }
+            window.JOnePage = { destroy: destroy };
+
+            /* ===================== 卡片渲染 ===================== */
+
+            function find(type, id) {
+                for (var i = 0; i < profiles.length; i++) {
+                    if (profiles[i]._type === type && profiles[i].id === id) return profiles[i];
                 }
-            } catch (e) { showToast('请求失败: ' + e.message, 'error'); }
-        }
-
-        function toggleApiKeyVisibility() {
-            const input = document.getElementById('ai-api-key');
-            const btn = event.target;
-            if (input.type === 'password') {
-                input.type = 'text';
-                btn.textContent = '隐藏';
-            } else {
-                input.type = 'password';
-                btn.textContent = '显示';
+                return null;
             }
-        }
 
-        async function loadModels() {
-            try {
-                const res = await fetch('/api/config/models');
-                const json = await res.json();
-                if (!json.success) { showToast('加载模型失败: ' + json.message, 'error'); return; }
-                renderModels(json.configured || [], json.catalogue || []);
-            } catch (e) { showToast('请求失败: ' + e.message, 'error'); }
-        }
-
-        function statusBadge(status) {
-            const color = {
-                READY: 'var(--accent-green)', MISSING: 'var(--accent-red)',
-                DOWNLOADING: 'var(--accent)', ERROR: 'var(--accent-red)',
-                DISABLED: 'var(--text-secondary)'
-            }[status] || 'var(--text-secondary)';
-            return `<span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;border:1px solid ${color};color:${color};">${status}</span>`;
-        }
-
-        function renderModels(configured, catalogue) {
-            const list = document.getElementById('model-list');
-            list.innerHTML = '';
-            if (!configured.length) {
-                list.innerHTML = '<div class="form-hint">暂无模型 请在 bot.models.models 添加 key</div>';
-            }
-            configured.forEach(m => {
-                const card = document.createElement('div');
-                card.style.cssText = 'padding:14px;background:var(--bg-tertiary);border:1px solid var(--border-color);border-radius:10px;margin-bottom:12px;';
-                const missing = (m.files || []).filter(f => !f.present);
-                const fileRows = (m.files || []).map(f =>
-                    `<div style="font-size:12px;display:flex;gap:8px;align-items:center;">
-                        <span style="color:${f.present ? 'var(--accent-green)' : 'var(--accent-red)'};">${f.present ? '✔' : '✘'}</span>
-                        <span style="color:var(--text-primary);">${f.name}</span>
-                    </div>`).join('');
-                card.innerHTML = `
-                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                        <div><b style="color:var(--text-primary);">${m.key}</b>
-                            <span style="color:var(--text-secondary);font-size:12px;">${m.type} 维度 ${m.dim || 'N/A'}</span></div>
-                        ${statusBadge(m.status)}
-                    </div>
-                    <div style="font-size:12px;color:var(--text-secondary);margin-bottom:8px;">${m.message || ''}</div>
-                    <div style="font-size:12px;color:var(--text-secondary);margin-bottom:4px;">目录 <code>${m.localDir}</code></div>
-                    ${fileRows}
-                    ${missing.length ? `<button class="btn btn-primary btn-sm" style="margin-top:10px;" onclick="downloadModel('${m.key}')">下载缺失 ${missing.length} 个文件</button>` : ''}
-                `;
-                list.appendChild(card);
-            });
-
-            const cat = document.getElementById('model-catalogue');
-            cat.innerHTML = '';
-            catalogue.forEach(c => {
-                const item = document.createElement('div');
-                item.style.cssText = 'padding:12px;background:var(--bg-tertiary);border:1px solid var(--border-color);border-radius:10px;margin-bottom:10px;';
-                const files = (c.files || []).map(f =>
-                    `<div style="font-size:11px;color:var(--text-secondary);word-break:break-all;">• ${f.name} — <a href="${f.url}" target="_blank" style="color:var(--accent);">${f.url}</a></div>`).join('');
-                item.innerHTML = `
-                    <div style="margin-bottom:4px;"><b style="color:var(--text-primary);">${c.key}</b>
-                        <span style="color:var(--text-secondary);font-size:12px;">${c.type} 维度 ${c.dim || 'N/A'}</span></div>
-                    <div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px;">${c.description || ''}</div>
-                    <div style="font-size:12px;color:var(--text-secondary);margin-bottom:4px;">建议目录 <code>${c.recommendedLocalDir}</code></div>
-                    ${files}
-                `;
-                cat.appendChild(item);
-            });
-        }
-
-        async function downloadModel(key) {
-            try {
-                const res = await fetch(`/api/config/models/${encodeURIComponent(key)}/download`, { method: 'POST' });
-                const json = await res.json();
-                if (json.success) {
-                    showToast(json.message, 'success');
-                    setTimeout(loadModels, 1500);
-                } else {
-                    showToast('触发失败: ' + json.message, 'error');
+            function renderCards() {
+                var box = $('profile-grid');
+                var list = profiles.slice().sort(function (a, b) {
+                    if (a.enabled !== b.enabled) return a.enabled ? -1 : 1;
+                    if (TYPE_ORDER[a._type] !== TYPE_ORDER[b._type]) return TYPE_ORDER[a._type] - TYPE_ORDER[b._type];
+                    return String(a.name).localeCompare(String(b.name));
+                });
+                if (!list.length) {
+                    box.innerHTML = '<div class="form-hint">暂无模型配置，点右上角「新增模型」开始配置。</div>';
+                    return;
                 }
-            } catch (e) { showToast('请求失败: ' + e.message, 'error'); }
-        }
+                box.innerHTML = list.map(function (p) {
+                    var type = p._type;
+                    var badgeClass = type === 'text' ? '' : ('type-' + type);
+                    return '<div class="mini-card' + (p.enabled ? ' enabled' : '') + '">'
+                        + '<div class="mini-top">'
+                        + '<span class="type-badge ' + badgeClass + '">' + TYPE_LABEL[type] + '</span>'
+                        + '<span class="mini-title" title="' + esc(p.name) + '">' + esc(p.name) + '</span>'
+                        + '<label class="switch" title="启用/停用"><input type="checkbox" '
+                        + (p.enabled ? 'checked' : '') + ' onchange="toggleProfileEnabled(\'' + js(type) + '\',\'' + js(p.id) + '\',this.checked)"><span class="slider"></span></label>'
+                        + '</div>'
+                        + '<div class="mini-model" title="' + esc(p.model) + '">' + esc(p.model) + '</div>'
+                        + '<div class="mini-status">' + (p.enabled ? '● 当前使用中' : '○ 已停用') + '</div>'
+                        + '<div class="mini-actions">'
+                        + '<button class="btn btn-secondary" type="button" onclick="openEditModal(\'' + js(type) + '\',\'' + js(p.id) + '\')">编辑</button>'
+                        + '<button class="btn btn-danger" type="button" onclick="deleteProfile(\'' + js(type) + '\',\'' + js(p.id) + '\')">删除</button>'
+                        + '</div>'
+                        + '</div>';
+                }).join('');
+            }
 
-        checkAuth();
-        loadAiConfig();
-        loadModels();
-        updateGeneralThemeUI();
-    
-        if (typeof downloadModel !== 'undefined') window.downloadModel = downloadModel;
-        if (typeof loadModels !== 'undefined') window.loadModels = loadModels;
-        if (typeof toggleApiKeyVisibility !== 'undefined') window.toggleApiKeyVisibility = toggleApiKeyVisibility;
-        if (typeof updateAi !== 'undefined') window.updateAi = updateAi;
-        window.JOnePage = { destroy: function () { _timers.forEach(function (id) { clearInterval(id); }); _timers = []; } };
-    })();
-    </script>
-</main>
+            async function loadAll() {
+                try {
+                    var res = await fetch('/api/config/model-profiles');
+                    var json = await res.json();
+                    if (!json.success) throw new Error(json.message || '加载失败');
+                    var data = json.profiles || {};
+                    profiles = [];
+                    ['text', 'vision', 'embedding'].forEach(function (type) {
+                        (data[type] || []).forEach(function (p) {
+                            p._type = type;
+                            profiles.push(p);
+                        });
+                    });
+                    renderCards();
+                } catch (e) {
+                    toast('加载模型配置失败: ' + e.message, 'error');
+                }
+            }
 
+            /* ===================== 卡片操作 ===================== */
 
-    <div class="toast-container" id="toast-container"></div>
+            function numVal(id, min, max, label) {
+                var el = $(id);
+                var v = parseFloat(el ? el.value : '');
+                if (isNaN(v) || v < min || v > max) throw new Error(label + '需在 ' + min + '~' + max + ' 之间');
+                return v;
+            }
 
-    
+            async function postProfile(type, body) {
+                var res = await fetch('/api/config/model-profiles/' + type, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body)
+                });
+                var json = await res.json();
+                if (!json.success) throw new Error(json.message || '保存失败');
+                return json;
+            }
+
+            async function toggleProfileEnabled(type, id, checked) {
+                if (!find(type, id)) return;
+                try {
+                    if (checked) {
+                        var res = await fetch('/api/config/model-profiles/' + type + '/' + encodeURIComponent(id) + '/enable', { method: 'POST' });
+                        var json = await res.json();
+                        if (!json.success) throw new Error(json.message || '启用失败');
+                        toast('已启用该配置', 'success');
+                    } else {
+                        var p = Object.assign({}, find(type, id));
+                        p.enabled = false;
+                        var json2 = await postProfile(type, p);
+                        toast(json2.message || '已停用', 'success');
+                    }
+                    await loadAll();
+                } catch (e) {
+                    toast('切换失败: ' + e.message, 'error');
+                    await loadAll();
+                }
+            }
+
+            async function deleteProfile(type, id) {
+                var p = find(type, id);
+                if (!p) return;
+                if (!window.confirm('确定删除「' + p.name + '」？')) return;
+                try {
+                    var res = await fetch('/api/config/model-profiles/' + type + '/' + encodeURIComponent(id), { method: 'DELETE' });
+                    var json = await res.json();
+                    if (!json.success) throw new Error(json.message || '删除失败');
+                    await loadAll();
+                    toast('已删除', 'success');
+                } catch (e) {
+                    toast('删除失败: ' + e.message, 'error');
+                }
+            }
+
+            /* ===================== 新增弹窗 ===================== */
+
+            function applyNewTypeFields() {
+                var type = $('new-type').value;
+                var d = DEFAULTS[type];
+                $('new-api-url').value = d.apiUrl;
+                $('new-model').value = d.model;
+                $('new-max-tokens').value = d.maxTokens || 1024;
+                $('new-temperature').value = d.temperature == null ? 0.7 : d.temperature;
+                $('new-timeout').value = d.timeoutSeconds;
+                $('new-history').value = d.historyMaxContext || 10;
+                $('new-max-images').value = d.maxImages || 3;
+                $('new-dimensions').value = d.dimensions || 1024;
+                $('new-field-max-tokens').style.display = type === 'embedding' ? 'none' : '';
+                $('new-field-temperature').style.display = type === 'embedding' ? 'none' : '';
+                $('new-field-history').style.display = type === 'text' ? '' : 'none';
+                $('new-field-max-images').style.display = type === 'vision' ? '' : 'none';
+                $('new-field-dimensions').style.display = type === 'embedding' ? '' : 'none';
+            }
+
+            function openNewModal() {
+                editing = null;
+                $('modal-title').textContent = '新增模型';
+                $('modal-save').textContent = '保存';
+                $('new-type').disabled = false;
+                $('new-name').value = '';
+                $('new-enabled').checked = false;
+                $('new-api-key').value = '';
+                $('new-type').value = 'text';
+                applyNewTypeFields();
+                closeSharedDd();
+                $('new-modal').style.display = 'flex';
+                $('new-name').focus();
+            }
+
+            function openEditModal(type, id) {
+                var p = find(type, id);
+                if (!p) return;
+                editing = { type: type, id: id };
+                $('modal-title').textContent = '编辑模型';
+                $('modal-save').textContent = '保存修改';
+                $('new-type').disabled = true;
+                $('new-type').value = type;
+                applyNewTypeFields();
+                $('new-name').value = p.name || '';
+                $('new-enabled').checked = !!p.enabled;
+                $('new-api-key').value = p.apiKey || '';
+                $('new-api-url').value = p.apiUrl || '';
+                $('new-model').value = p.model || '';
+                $('new-max-tokens').value = p.maxTokens || 1024;
+                $('new-temperature').value = p.temperature == null ? 0.7 : p.temperature;
+                $('new-timeout').value = p.timeoutSeconds || 60;
+                $('new-history').value = p.historyMaxContext || 10;
+                $('new-max-images').value = p.maxImages || 3;
+                $('new-dimensions').value = p.dimensions || 1024;
+                closeSharedDd();
+                $('new-modal').style.display = 'flex';
+                $('new-name').focus();
+            }
+
+            function closeNewModal() {
+                $('new-modal').style.display = 'none';
+                editing = null;
+                closeSharedDd();
+            }
+
+            async function saveProfile() {
+                try {
+                    var type = editing ? editing.type : $('new-type').value;
+                    var wasEdit = !!editing;
+                    var p = {
+                        name: $('new-name').value.trim() || TYPE_LABEL[type] + '模型',
+                        enabled: $('new-enabled').checked,
+                        apiKey: $('new-api-key').value.trim(),
+                        apiUrl: $('new-api-url').value.trim(),
+                        model: $('new-model').value.trim(),
+                        timeoutSeconds: numVal('new-timeout', 5, 300, '超时'),
+                        maxTokens: 1024, temperature: 0.7,
+                        historyMaxContext: 10, maxImages: 3, dimensions: 1024
+                    };
+                    if (editing) p.id = editing.id;
+                    if (type !== 'embedding') {
+                        p.maxTokens = numVal('new-max-tokens', 100, 8000, '最大 Token');
+                        p.temperature = numVal('new-temperature', 0, 2, 'Temperature');
+                    }
+                    if (type === 'text') p.historyMaxContext = numVal('new-history', 1, 50, '历史轮数');
+                    if (type === 'vision') p.maxImages = numVal('new-max-images', 1, 9, '识图上限');
+                    if (type === 'embedding') p.dimensions = numVal('new-dimensions', 128, 4096, '向量维度');
+                    if (!p.apiUrl) throw new Error('请填写 API URL');
+                    if (!p.model) throw new Error('请填写模型名称');
+                    var json = await postProfile(type, p);
+                    await loadAll();
+                    closeNewModal();
+                    toast(json.message || (wasEdit ? '配置已保存' : '已新增'), 'success');
+                } catch (e) {
+                    toast((editing ? '保存失败: ' : '新增失败: ') + e.message, 'error');
+                }
+            }
+
+            /* ===================== 共享模型下拉 ===================== */
+
+            function closeSharedDd() {
+                var dd = $('shared-dd');
+                if (dd) { dd.style.display = 'none'; dd.innerHTML = ''; }
+                ddState = null;
+            }
+
+            async function openSharedDd(urlId, keyId, targetId, btn) {
+                closeSharedDd();
+                var dd = $('shared-dd');
+                var target = $(targetId);
+                var anchor = btn || target;
+                if (!target || !anchor) return;
+                var rect = anchor.getBoundingClientRect();
+                ddState = { urlId: urlId, keyId: keyId, targetId: targetId };
+                var ddWidth = Math.max(rect.width, 260);
+                dd.style.width = ddWidth + 'px';
+                // fixed 定位用视口坐标；水平居中于锚点（输入框），并夹在视口内
+                var ddLeft = rect.left + (rect.width - ddWidth) / 2;
+                ddLeft = Math.max(8, Math.min(ddLeft, window.innerWidth - ddWidth - 8));
+                dd.style.left = ddLeft + 'px';
+                dd.style.top = Math.min(rect.bottom + 4, window.innerHeight - 280) + 'px';
+                dd.style.display = 'block';
+                dd.innerHTML = '<div class="shared-msg">查询中…</div>';
+                try {
+                    var res = await fetch('/api/config/remote-models', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ url: $(urlId).value.trim(), key: $(keyId).value.trim() })
+                    });
+                    var json = await res.json();
+                    if (!ddState) return;
+                    if (!json.success) {
+                        dd.innerHTML = '<div class="shared-msg">' + esc(json.message || '查询失败') + '</div>';
+                        return;
+                    }
+                    var models = json.models || [];
+                    dd.innerHTML = models.length
+                        ? '<div class="shared-search"><input type="text" id="shared-filter" placeholder="过滤模型…"></div>'
+                          + '<div class="shared-list"></div>'
+                          + (json.endpoint ? '<div class="shared-endpoint">' + esc(json.endpoint) + '</div>' : '')
+                        : '<div class="shared-msg">接口未返回模型</div>';
+                    var filter = $('shared-filter');
+                    if (filter) {
+                        filter.addEventListener('input', function () { renderSharedList(models, filter.value); });
+                        filter.focus();
+                    }
+                    renderSharedList(models, '');
+                } catch (e) {
+                    if (ddState) dd.innerHTML = '<div class="shared-msg">请求失败: ' + esc(e.message) + '</div>';
+                }
+            }
+
+            function renderSharedList(models, kw) {
+                var body = document.querySelector('#shared-dd .shared-list');
+                if (!body) return;
+                var list = models.filter(function (m) { return m.toLowerCase().indexOf((kw || '').toLowerCase()) >= 0; });
+                body.innerHTML = list.length
+                    ? list.map(function (m) { return '<div class="shared-item" data-m="' + esc(m) + '">' + esc(m) + '</div>'; }).join('')
+                    : '<div class="shared-msg">没有匹配的模型</div>';
+            }
+
+            function pickSharedModel(m) {
+                if (!ddState) return;
+                var target = $(ddState.targetId);
+                if (target) target.value = m;
+                closeSharedDd();
+                toast('已选择模型: ' + m, 'success');
+            }
+
+            /* ===================== 本地模型文件面板 ===================== */
+
+            function statusBadge(status) {
+                var color = {
+                    READY: 'var(--accent-green)', MISSING: 'var(--accent-red)',
+                    DOWNLOADING: 'var(--accent)', ERROR: 'var(--accent-red)',
+                    DISABLED: 'var(--text-secondary)'
+                }[status] || 'var(--text-secondary)';
+                return '<span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;border:1px solid ' + color + ';color:' + color + ';">' + status + '</span>';
+            }
+
+            function renderModels(configured, catalogue) {
+                var list = $('model-list');
+                list.innerHTML = '';
+                if (!configured.length) list.innerHTML = '<div class="form-hint">暂无模型 请在 bot.models.models 添加 key</div>';
+                configured.forEach(function (m) {
+                    var card = document.createElement('div');
+                    card.style.cssText = 'padding:14px;background:var(--bg-tertiary);border:1px solid var(--border-color);border-radius:10px;margin-bottom:12px;';
+                    var missing = (m.files || []).filter(function (f) { return !f.present; });
+                    var fileRows = (m.files || []).map(function (f) {
+                        return '<div style="font-size:12px;display:flex;gap:8px;align-items:center;">'
+                            + '<span style="color:' + (f.present ? 'var(--accent-green)' : 'var(--accent-red)') + ';">' + (f.present ? '✔' : '✘') + '</span>'
+                            + '<span style="color:var(--text-primary);">' + esc(f.name) + '</span></div>';
+                    }).join('');
+                    card.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">'
+                        + '<div><b style="color:var(--text-primary);">' + esc(m.key) + '</b>'
+                        + '<span style="color:var(--text-secondary);font-size:12px;">' + esc(m.type) + ' 维度 ' + esc(m.dim || 'N/A') + '</span></div>'
+                        + statusBadge(m.status) + '</div>'
+                        + '<div style="font-size:12px;color:var(--text-secondary);margin-bottom:8px;">' + esc(m.message || '') + '</div>'
+                        + '<div style="font-size:12px;color:var(--text-secondary);margin-bottom:4px;">目录 <code>' + esc(m.localDir) + '</code></div>'
+                        + fileRows
+                        + (missing.length ? '<button class="btn btn-primary btn-sm" style="margin-top:10px;" onclick="downloadModel(\'' + esc(m.key) + '\')">下载缺失 ' + missing.length + ' 个文件</button>' : '');
+                    list.appendChild(card);
+                });
+
+                var cat = $('model-catalogue');
+                cat.innerHTML = '';
+                catalogue.forEach(function (c) {
+                    var item = document.createElement('div');
+                    item.style.cssText = 'padding:12px;background:var(--bg-tertiary);border:1px solid var(--border-color);border-radius:10px;margin-bottom:10px;';
+                    var files = (c.files || []).map(function (f) {
+                        return '<div style="font-size:11px;color:var(--text-secondary);word-break:break-all;">• ' + esc(f.name)
+                            + ' — <a href="' + esc(f.url) + '" target="_blank" style="color:var(--accent);">' + esc(f.url) + '</a></div>';
+                    }).join('');
+                    item.innerHTML = '<div style="margin-bottom:4px;"><b style="color:var(--text-primary);">' + esc(c.key) + '</b>'
+                        + '<span style="color:var(--text-secondary);font-size:12px;">' + esc(c.type) + ' 维度 ' + esc(c.dim || 'N/A') + '</span></div>'
+                        + '<div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px;">' + esc(c.description || '') + '</div>'
+                        + '<div style="font-size:12px;color:var(--text-secondary);margin-bottom:4px;">建议目录 <code>' + esc(c.recommendedLocalDir) + '</code></div>'
+                        + files;
+                    cat.appendChild(item);
+                });
+            }
+
+            async function loadModels() {
+                try {
+                    var res = await fetch('/api/config/models');
+                    var json = await res.json();
+                    if (!json.success) { toast('加载模型失败: ' + json.message, 'error'); return; }
+                    renderModels(json.configured || [], json.catalogue || []);
+                } catch (e) {
+                    toast('请求失败: ' + e.message, 'error');
+                }
+            }
+
+            async function downloadModel(key) {
+                try {
+                    var res = await fetch('/api/config/models/' + encodeURIComponent(key) + '/download', { method: 'POST' });
+                    var json = await res.json();
+                    if (json.success) {
+                        toast(json.message, 'success');
+                        setTimeout(loadModels, 1500);
+                    } else {
+                        toast('触发失败: ' + json.message, 'error');
+                    }
+                } catch (e) {
+                    toast('请求失败: ' + e.message, 'error');
+                }
+            }
+
+            /* ===================== 事件与初始化 ===================== */
+
+            on($('shared-dd'), 'click', function (e) {
+                e.stopPropagation();
+                var item = e.target.closest('.shared-item');
+                if (item) pickSharedModel(item.dataset.m);
+            });
+            on(document, 'click', function (e) {
+                if (!$('shared-dd') || $('shared-dd').style.display === 'none') return;
+                if (e.target.closest('#shared-dd') || e.target.closest('.model-select-wrap')) return;
+                closeSharedDd();
+            });
+            on(document, 'keydown', function (e) {
+                if (e.key === 'Escape') { closeSharedDd(); closeNewModal(); }
+            });
+            on($('new-modal'), 'click', function (e) {
+                if (e.target === $('new-modal')) closeNewModal();
+            });
+            // 弹窗内容区滚动时收起下拉框，避免 fixed 下拉框与输入框错位
+            on(document.querySelector('.modal-body'), 'scroll', closeSharedDd);
+
+            window.openNewModal = openNewModal;
+            window.closeNewModal = closeNewModal;
+            window.applyNewTypeFields = applyNewTypeFields;
+            window.openEditModal = openEditModal;
+            window.saveProfile = saveProfile;
+            window.saveNewProfile = saveProfile;
+            window.toggleProfileEnabled = toggleProfileEnabled;
+            window.deleteProfile = deleteProfile;
+            window.openSharedDd = openSharedDd;
+            window.pickSharedModel = pickSharedModel;
+            window.closeSharedDd = closeSharedDd;
+            window.loadModels = loadModels;
+            window.downloadModel = downloadModel;
+
+            window.checkAuth && window.checkAuth();
+            loadAll();
+            loadModels();
+        })();
+        </script>
+    </main>
 </body>
 </html>
